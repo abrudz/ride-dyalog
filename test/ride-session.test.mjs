@@ -68,8 +68,11 @@ test("is ready with the interpreter version once Dyalog identifies itself and pr
 test("rejects a peer that is not a Dyalog APL interpreter", async () => {
   const c = connection();
   const session = new RideSession(c.socket);
-  await c.send("SupportedProtocols=2", "UsingProtocol=2", ["ReplyIdentify", { Vendor: "Other", Language: "APL", version: "1" }], prompt(1));
+  // Not awaited: the session stops reading once it rejects the peer, so later writes fail.
+  c.send("SupportedProtocols=2", "UsingProtocol=2", ["ReplyIdentify", { Vendor: "Other", Language: "APL", version: "1" }], prompt(1))
+    .catch(() => {});
   await assert.rejects(session.ready, /not a Dyalog APL interpreter/);
+  assert.equal(c.socket.closed, true);
 });
 
 test("executes a line and returns its output without the input echo", async () => {
