@@ -82,4 +82,4 @@ Versions are pinned in one place each: RIDE in `ride.ref` (a dyalog/ride tag), D
 
 ## Licences
 
-`dist/THIRD-PARTY-NOTICES.txt` carries the licences of RIDE (MIT), the libraries RIDE loads, and the unkernel SDK (MIT and GPL-2.0 for the kernel). `dist/licences/dyalog.txt` is the licence of the Dyalog interpreter on the guest disk.
+This repository is licensed under the MIT licence (`LICENSE`). `dist/THIRD-PARTY-NOTICES.txt` carries the licences of RIDE (MIT), the libraries RIDE loads, and the unkernel SDK (MIT and GPL-2.0 for the kernel). `dist/licences/dyalog.txt` is the licence of the Dyalog interpreter on the guest disk.
