@@ -8,7 +8,7 @@ The session, editor, tracer, language bar and user commands work as in desktop R
 
 ## Using it
 
-Open the page and wait for the overlay to disappear. A first visit downloads about 31 MiB before the session is ready (RIDE, the VM, and a snapshot of the VM taken with Dyalog idle at its prompt), and the session is usable in a few seconds. More of the Linux and Dyalog disks is fetched on demand as APL uses them.
+Open the page and wait for the overlay to disappear. A first visit downloads about 33 MiB before the session is ready (RIDE, the VM, and a snapshot of the VM taken with Dyalog idle at its prompt), and the session is usable in a few seconds. More of the Linux and Dyalog disks is fetched on demand as APL uses them.
 
 `?cold` in the address skips the snapshot and boots Linux and Dyalog from scratch, which takes about 25 seconds on a fast desktop. The page also falls back to a cold boot when the snapshot cannot be used.
 

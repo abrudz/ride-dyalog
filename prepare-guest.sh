@@ -6,9 +6,9 @@ set -euo pipefail
 cd -- "$(dirname -- "$0")"
 mkdir -p local
 assets=$PWD/local
-unkernel=0.2.0-261127-3b71fa5
+unkernel=0.3.0-261130-3ef745b
 dyalog=21.0.55109
-debian_hash=18e863fd85a63b26f1b017ad76f560f169e8dde74619f0378f72bfaae22db30d
+debian_hash=3287d779063081d036e1e616ef0b41c601736ad46ad778ad048644a26eaa7450
 dyalog_hash=7ac252a4e7e72d48bfc286d585393429a3110f4dd4896a4654cccbe55a8a7513
 
 work=$(mktemp -d)
