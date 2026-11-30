@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { connectRide, mountInterpreter, RIDE_PORT, startInterpreter, startupLog } from "../src/guest.mjs";
+import { connectRide, mountInterpreter, RIDE_PORT, startInterpreter } from "../src/guest.mjs";
 
 function refused() {
   return Object.assign(new Error("connection refused"), { code: "ECONNREFUSED" });
@@ -8,9 +8,11 @@ function refused() {
 
 function fakeChild() {
   const ended = Promise.withResolvers();
+  let output;
   return {
     pid: 42,
-    output: new ReadableStream({ start(c) { ended.promise.then(() => c.close()); } }),
+    output: new ReadableStream({ start(c) { output = c; ended.promise.then(() => c.close()); } }),
+    emit: (text) => output.enqueue(new TextEncoder().encode(text)),
     ended: ended.promise,
     end: ended.resolve,
     closed: false,
@@ -58,16 +60,33 @@ test("reports a failed mount with the guest's error text", async () => {
   await assert.rejects(mountInterpreter(vm), /wrong fs type/);
 });
 
-test("starts Dyalog serving RIDE on the guest loopback with its tty output in a log", async () => {
+test("starts Dyalog serving RIDE on the guest loopback", async () => {
   const vm = fakeVm();
   await startInterpreter(vm);
-  const [{ file, args, options }] = vm.calls.spawn;
-  assert.equal(file, "/bin/sh");
-  assert.match(args.join(" "), /exec \/mnt\/dyalog >\/tmp\/dyalog\.log 2>&1/);
+  const [{ file, options }] = vm.calls.spawn;
+  assert.equal(file, "/mnt/dyalog");
   assert.equal(options.env.RIDE_INIT, `serve:127.0.0.1:${RIDE_PORT}`);
   assert.equal(options.env.DYALOG, "/mnt");
   assert.equal(options.env.LD_LIBRARY_PATH, "/mnt/lib");
-  assert.ok(options.term, "Dyalog needs a terminal on stdin");
+});
+
+test("runs Dyalog on a terminal, without redirection, so that it echoes input to RIDE", async () => {
+  const vm = fakeVm();
+  await startInterpreter(vm);
+  const [{ file, args, options }] = vm.calls.spawn;
+  assert.ok(options.term);
+  assert.notEqual(options.pty, false);
+  assert.ok(![file, ...args].some((a) => /[<>]/.test(a)));
+});
+
+test("sets the session options desktop RIDE uses when it starts an interpreter", async () => {
+  const vm = fakeVm();
+  await startInterpreter(vm);
+  const { env } = vm.calls.spawn[0].options;
+  assert.deepEqual(
+    { RIDE_SPAWNED: env.RIDE_SPAWNED, CLASSICMODE: env.CLASSICMODE, SINGLETRACE: env.SINGLETRACE, AUTOCOMPLETE_PREFIXSIZE: env.AUTOCOMPLETE_PREFIXSIZE, APLK0: env.APLK0 },
+    { RIDE_SPAWNED: "1", CLASSICMODE: "1", SINGLETRACE: "1", AUTOCOMPLETE_PREFIXSIZE: "0", APLK0: "default" },
+  );
 });
 
 test("starts a detachable session when asked to", async () => {
@@ -115,7 +134,13 @@ test("does not retry connection errors other than a refusal", async () => {
   assert.equal(vm.calls.connect.length, 1);
 });
 
-test("reads the interpreter's log without terminal escape sequences", async () => {
-  const vm = fakeVm({ exec: () => ({ exitCode: 0, stdout: "\x1b[?1049h\x1b[1;1HDyalog failed\x1b[0m\n", stderr: "" }) });
-  assert.equal(await startupLog(vm), "Dyalog failed");
+test("keeps the end of the interpreter's terminal output, without escape sequences", async () => {
+  const vm = fakeVm();
+  const interpreter = await startInterpreter(vm);
+  vm.child.emit("x".repeat(10_000));
+  vm.child.emit("\x1b[?1049h\x1b[1;1HDyalog failed\x1b[0m\n");
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const text = interpreter.recentOutput();
+  assert.ok(text.endsWith("Dyalog failed"));
+  assert.ok(text.length <= 4096);
 });

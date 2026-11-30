@@ -21,9 +21,12 @@ function fakes({ support = { ok: true, problems: [] }, mountFails = false, conne
   const guest = {
     guestOptions: { cpus: 1, memoryMiB: 256 },
     async mountInterpreter(v) { log.push("mount"); assert.equal(v, vm); if (mountFails) throw new Error("mount failed"); },
-    async startInterpreter(v) { log.push("start"); assert.equal(v, vm); return { exited: exit.promise }; },
+    async startInterpreter(v) {
+      log.push("start");
+      assert.equal(v, vm);
+      return { exited: exit.promise, recentOutput: () => "Dyalog terminal text" };
+    },
     async connectRide(v, options) { log.push("connect"); guest.connectOptions = options; return connect ? connect() : { socket: true }; },
-    async startupLog() { return "Dyalog log text"; },
   };
   return { sdk, guest, log, vm, exit };
 }
@@ -93,20 +96,20 @@ test("connects RIDE to the running interpreter, stopping if the interpreter ends
   assert.ok(f.guest.connectOptions.exited instanceof Promise);
 });
 
-test("reports a failed start with the interpreter's log", async () => {
+test("reports a failed start with its cause", async () => {
   const f = fakes({ mountFails: true });
   const { r, statuses } = runtime(f);
   await assert.rejects(r.start(), /mount failed/);
   assert.equal(statuses.at(-1).state, "failed");
   assert.match(statuses.at(-1).detail, /mount failed/);
-  assert.match(statuses.at(-1).detail, /Dyalog log text/);
 });
 
-test("reports the interpreter's exit", async () => {
+test("reports the interpreter's exit with its last terminal output", async () => {
   const f = fakes();
   const { r, statuses } = runtime(f);
   await r.start();
   f.exit.resolve({ exitCode: 0 });
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(statuses.at(-1).state, "exited");
+  assert.match(statuses.at(-1).detail, /Dyalog terminal text/);
 });
