@@ -1,14 +1,21 @@
 // Loads the built site in headless Chromium and checks that RIDE reaches the interpreter:
-// the session evaluates 1+1, and )ED opens an editor window.
+// the session evaluates 1+1, )ED opens an editor window, and files on the interpreter disk read
+// back with the digest prepare-guest.sh recorded.
 //   node test/browser-check.mjs [--pages] [--cold]
 //     --pages  serve without isolation headers under a sub-path, as GitHub Pages does
 //     --cold   force a cold boot (?cold)
+//     --redeploy  once the interpreter is ready, give every file a new modification time, as a
+//                 deployment does, before reading the interpreter disk
 // CHROME_PATH selects the browser binary; otherwise Playwright's installed Chromium is used.
+import { readdir, readFile, utimes } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { fixImageTimes } from "../src/disk-publish.mjs";
 import { chromium } from "playwright-core";
 import { serve } from "../serve.mjs";
 
 const pages = process.argv.includes("--pages");
 const cold = process.argv.includes("--cold");
+const redeploy = process.argv.includes("--redeploy");
 const TIMEOUT_MS = 300_000;
 // Messages that do not indicate a fault in this site:
 // - Chrome disallows unload handlers by default and reports the ones RIDE's bundled jQuery and
@@ -37,11 +44,16 @@ async function until(page, predicate, what, arg) {
   }
 }
 
+// insertText, not typing: RIDE's autocompletion and prefix keys act on typed characters.
 async function enter(page, line) {
   await page.evaluate(() => D.ide.wins[0].focus());
-  await page.keyboard.type(line);
+  await page.keyboard.insertText(line);
   await page.keyboard.press("Enter");
 }
+
+// Must match the digest prepare-guest.sh records in local/dyalog-check.sha256.
+const DISK_CHECK = "⎕SH 'cd /mnt && cat ws/*.dws SALT/spice/*.dyalog | sha256sum'";
+const expectedDigest = (await readFile(new URL("../local/dyalog-check.sha256", import.meta.url), "utf8")).trim();
 
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
@@ -71,9 +83,33 @@ try {
   await until(page, () => Object.keys(D.ide.wins).length > 1, "an editor window");
   console.log(`browser-check: editor opened after ${elapsed()}`);
 
+  // A deployment writes every file anew. The build then gives the disk images their fixed time.
+  if (redeploy) {
+    const dist = fileURLToPath(new URL("../dist/", import.meta.url));
+    const now = new Date();
+    for (const entry of await readdir(dist, { recursive: true, withFileTypes: true })) {
+      if (entry.isFile()) await utimes(`${entry.parentPath}/${entry.name}`, now, now);
+    }
+    await fixImageTimes(dist);
+    console.log(`browser-check: redeployed after ${elapsed()}`);
+  }
+
+  // Files the snapshot has not cached are read from the host now; wrong bytes change the digest.
+  await enter(page, DISK_CHECK);
+  const result = await until(page, () => {
+    const session = D.ide.wins[0].me.getValue();
+    const after = session.slice(session.lastIndexOf("sha256sum'"));
+    return /\b[0-9a-f]{64}\b|ERROR/.exec(after)?.[0];
+  }, "the interpreter disk's digest");
+  if (result !== expectedDigest) {
+    const tail = await page.evaluate(() => D.ide.wins[0].me.getValue().slice(-400));
+    throw new Error(`The interpreter disk read back wrong (${result}, expected ${expectedDigest}); the session ends with:\n${tail}`);
+  }
+  console.log(`browser-check: interpreter disk reads correctly after ${elapsed()}`);
+
   const unexpected = problems.filter((p) => !KNOWN_NOISE.some((noise) => noise.test(p)));
   if (unexpected.length) throw new Error(`Unexpected errors in the page:\n${unexpected.join("\n")}`);
-  console.log(`browser-check: passed (${pages ? "Pages simulation" : "isolation headers"}, ${cold ? "cold" : "default"} start)`);
+  console.log(`browser-check: passed (${pages ? "Pages simulation" : "isolation headers"}, ${cold ? "cold" : "default"} start${redeploy ? ", redeployed" : ""})`);
 } catch (error) {
   console.error(`browser-check: ${error.message}`);
   if (problems.length) console.error(problems.join("\n"));
