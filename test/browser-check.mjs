@@ -4,12 +4,11 @@
 //   node test/browser-check.mjs [--pages] [--cold]
 //     --pages  serve without isolation headers under a sub-path, as GitHub Pages does
 //     --cold   force a cold boot (?cold)
-//     --redeploy  once the interpreter is ready, give every file a new modification time, as a
-//                 deployment does, before reading the interpreter disk
+//     --redeploy  once the interpreter is ready, give every file a new modification time (and so a
+//                 new ETag), as a GitHub Pages deployment does, before reading the interpreter disk
 // CHROME_PATH selects the browser binary; otherwise Playwright's installed Chromium is used.
 import { readdir, readFile, utimes } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { fixImageTimes } from "../src/disk-publish.mjs";
 import { chromium } from "playwright-core";
 import { serve } from "../serve.mjs";
 
@@ -83,14 +82,13 @@ try {
   await until(page, () => Object.keys(D.ide.wins).length > 1, "an editor window");
   console.log(`browser-check: editor opened after ${elapsed()}`);
 
-  // A deployment writes every file anew. The build then gives the disk images their fixed time.
+  // GitHub Pages gives every file a new modification time, and so a new ETag, on each deployment.
   if (redeploy) {
     const dist = fileURLToPath(new URL("../dist/", import.meta.url));
     const now = new Date();
     for (const entry of await readdir(dist, { recursive: true, withFileTypes: true })) {
       if (entry.isFile()) await utimes(`${entry.parentPath}/${entry.name}`, now, now);
     }
-    await fixImageTimes(dist);
     console.log(`browser-check: redeployed after ${elapsed()}`);
   }
 
