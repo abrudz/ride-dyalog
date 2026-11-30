@@ -1,42 +1,29 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { connectRide, mountInterpreter, RIDE_PORT, startInterpreter } from "../src/guest.mjs";
+import { attachInterpreter, connectRide, mountInterpreter, RIDE_PORT, startInterpreter, waitUntilIdle } from "../src/guest.mjs";
 
 function refused() {
   return Object.assign(new Error("connection refused"), { code: "ECONNREFUSED" });
 }
 
-function fakeChild() {
-  const ended = Promise.withResolvers();
-  let output;
-  return {
-    pid: 42,
-    output: new ReadableStream({ start(c) { output = c; ended.promise.then(() => c.close()); } }),
-    emit: (text) => output.enqueue(new TextEncoder().encode(text)),
-    ended: ended.promise,
-    end: ended.resolve,
-    closed: false,
-    async close() { this.closed = true; ended.resolve({ signal: "SIGHUP" }); },
-  };
-}
-
-function fakeVm({ exec, connect } = {}) {
-  const calls = { exec: [], spawn: [], attach: [], connect: [] };
-  const child = fakeChild();
+// A guest that answers exec() per program. `processes` is what successive `pidof dyalog` calls see;
+// the exit watcher resolves when the test calls vm.endInterpreter(output).
+function fakeVm({ exec, connect, processes = ["42"] } = {}) {
+  const calls = { exec: [], connect: [] };
+  const watcher = Promise.withResolvers();
+  let pidofCalls = 0;
   const vm = {
     calls,
-    child,
+    endInterpreter: (stdout) => watcher.resolve({ exitCode: 0, stdout, stderr: "" }),
     async exec(file, args, options) {
       calls.exec.push({ file, args, options });
-      return exec ? exec(file, args, options) : { exitCode: 0, stdout: "", stderr: "" };
-    },
-    async spawn(file, args, options) {
-      calls.spawn.push({ file, args, options });
-      return child;
-    },
-    async attach(id, options) {
-      calls.attach.push({ id, options });
-      return child;
+      if (exec) return exec(file, args, options);
+      if (file === "pidof") {
+        const pid = processes[Math.min(pidofCalls++, processes.length - 1)];
+        return pid ? { exitCode: 0, stdout: `${pid}\n`, stderr: "" } : { exitCode: 1, stdout: "", stderr: "" };
+      }
+      if (file === "sh" && /kill -0/.test(args.join(" "))) return watcher.promise;
+      return { exitCode: 0, stdout: "", stderr: "" };
     },
     async connect(port, options) {
       calls.connect.push({ port, options });
@@ -45,6 +32,8 @@ function fakeVm({ exec, connect } = {}) {
   };
   return vm;
 }
+
+const launch = (vm) => vm.calls.exec.find((c) => c.file === "setsid");
 
 test("mounts the interpreter disk read-only as root", async () => {
   const vm = fakeVm();
@@ -63,50 +52,59 @@ test("reports a failed mount with the guest's error text", async () => {
 test("starts Dyalog serving RIDE on the guest loopback", async () => {
   const vm = fakeVm();
   await startInterpreter(vm);
-  const [{ file, options }] = vm.calls.spawn;
-  assert.equal(file, "/mnt/dyalog");
+  const { args, options } = launch(vm);
+  assert.match(args.join(" "), /\/mnt\/dyalog/);
   assert.equal(options.env.RIDE_INIT, `serve:127.0.0.1:${RIDE_PORT}`);
   assert.equal(options.env.DYALOG, "/mnt");
   assert.equal(options.env.LD_LIBRARY_PATH, "/mnt/lib");
 });
 
-test("runs Dyalog on a terminal, without redirection, so that it echoes input to RIDE", async () => {
+test("runs Dyalog on a terminal of its own, outside the SDK's terminal sessions", async () => {
   const vm = fakeVm();
   await startInterpreter(vm);
-  const [{ file, args, options }] = vm.calls.spawn;
-  assert.ok(options.term);
-  assert.notEqual(options.pty, false);
-  assert.ok(![file, ...args].some((a) => /[<>]/.test(a)));
+  const { args } = launch(vm);
+  assert.equal(args[0], "-f");
+  assert.match(args.join(" "), /script\b.*\/mnt\/dyalog/);
 });
 
 test("sets the session options desktop RIDE uses when it starts an interpreter", async () => {
   const vm = fakeVm();
   await startInterpreter(vm);
-  const { env } = vm.calls.spawn[0].options;
+  const { env } = launch(vm).options;
   assert.deepEqual(
     { RIDE_SPAWNED: env.RIDE_SPAWNED, CLASSICMODE: env.CLASSICMODE, SINGLETRACE: env.SINGLETRACE, AUTOCOMPLETE_PREFIXSIZE: env.AUTOCOMPLETE_PREFIXSIZE, APLK0: env.APLK0 },
     { RIDE_SPAWNED: "1", CLASSICMODE: "1", SINGLETRACE: "1", AUTOCOMPLETE_PREFIXSIZE: "0", APLK0: "default" },
   );
 });
 
-test("starts a detachable session when asked to", async () => {
-  const vm = fakeVm();
-  await startInterpreter(vm, { detachable: true });
-  assert.equal(vm.calls.spawn[0].options.detachable, true);
+test("reports a failed launch with the guest's error text", async () => {
+  const vm = fakeVm({ exec: (file) => (file === "setsid" ? { exitCode: 1, stdout: "", stderr: "setsid: failed" } : { exitCode: 0, stdout: "", stderr: "" }) });
+  await assert.rejects(startInterpreter(vm), /setsid: failed/);
 });
 
-test("attaches to a detached session instead of starting a new interpreter", async () => {
-  const vm = fakeVm();
-  await startInterpreter(vm, { attach: "session-7" });
-  assert.equal(vm.calls.spawn.length, 0);
-  assert.equal(vm.calls.attach[0].id, "session-7");
+test("waits for the interpreter process to appear and reports its process id", async () => {
+  const vm = fakeVm({ processes: ["", "", "77"] });
+  const { pid } = await startInterpreter(vm, { retryMs: 1 });
+  assert.equal(pid, 77);
 });
 
-test("reports when the interpreter process ends", async () => {
+test("finds the running interpreter after a restore without starting another", async () => {
+  const vm = fakeVm();
+  const { pid } = await attachInterpreter(vm);
+  assert.equal(pid, 42);
+  assert.equal(launch(vm), undefined);
+});
+
+test("reports that no interpreter is running after the deadline", async () => {
+  const vm = fakeVm({ processes: [""] });
+  await assert.rejects(attachInterpreter(vm, { retryMs: 1, timeoutMs: 20 }), /not running/);
+});
+
+test("reports the interpreter's exit status and the end of its terminal output", async () => {
   const vm = fakeVm();
   const { exited } = await startInterpreter(vm);
-  vm.child.end({ exitCode: 0 });
-  assert.deepEqual(await exited, { exitCode: 0 });
+  vm.endInterpreter("\x1b[?1049h\x1b[1;1HDyalog failed\x1b[0m\r\n[exit 3]\n");
+  assert.deepEqual(await exited, { exitCode: 3, output: "Dyalog failed" });
 });
 
 test("connects to the RIDE port once the server accepts", async () => {
@@ -134,13 +132,49 @@ test("does not retry connection errors other than a refusal", async () => {
   assert.equal(vm.calls.connect.length, 1);
 });
 
-test("keeps the end of the interpreter's terminal output, without escape sequences", async () => {
-  const vm = fakeVm();
-  const interpreter = await startInterpreter(vm);
-  vm.child.emit("x".repeat(10_000));
-  vm.child.emit("\x1b[?1049h\x1b[1;1HDyalog failed\x1b[0m\n");
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  const text = interpreter.recentOutput();
-  assert.ok(text.endsWith("Dyalog failed"));
-  assert.ok(text.length <= 4096);
+// /proc/<pid>/stat and /proc/net/tcp as the guest reports them, for a process in `state` that has
+// used `ticks` of CPU time, with or without a listener on the RIDE port.
+function procSample(state, ticks, listening) {
+  const stat = `42 (dyalog) ${state} 1 42 42 34816 42 4194560 100 0 0 0 ${ticks} 0 0 0 20 0 1 0 5 0 0`;
+  const listener = listening ? "   1: 0100007F:1196 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 1 1 0 100 0 0 10 0" : "";
+  return `${stat}\n  sl  local_address rem_address   st\n${listener}\n`;
+}
+
+function sampledVm(samples) {
+  let i = 0;
+  return fakeVm({ exec: () => ({ exitCode: 0, stdout: samples[Math.min(i++, samples.length - 1)], stderr: "" }) });
+}
+
+test("waits until the interpreter listens for RIDE and its CPU time stops advancing", async () => {
+  const vm = sampledVm([
+    procSample("R", 100, false), procSample("R", 200, true), procSample("S", 300, true),
+    procSample("S", 300, true), procSample("S", 301, true), procSample("S", 301, true),
+  ]);
+  await waitUntilIdle(vm, 42, { intervalMs: 1, quietSamples: 3 });
+  assert.equal(vm.calls.exec.length, 6);
+  assert.match(vm.calls.exec[0].args.join(" "), /\/proc\/42\/stat/);
+});
+
+test("does not count an interpreter waiting for its disk as idle", async () => {
+  const vm = sampledVm([
+    procSample("D", 300, true), procSample("D", 300, true), procSample("D", 300, true),
+    procSample("S", 300, true), procSample("S", 300, true), procSample("S", 300, true),
+  ]);
+  await waitUntilIdle(vm, 42, { intervalMs: 1, quietSamples: 3 });
+  assert.equal(vm.calls.exec.length, 6);
+});
+
+test("does not count an interpreter without a RIDE listener as idle", async () => {
+  const vm = sampledVm([
+    procSample("S", 300, false), procSample("S", 300, false), procSample("S", 300, false),
+    procSample("S", 300, true), procSample("S", 300, true), procSample("S", 300, true),
+  ]);
+  await waitUntilIdle(vm, 42, { intervalMs: 1, quietSamples: 3 });
+  assert.equal(vm.calls.exec.length, 6);
+});
+
+test("gives up waiting for an idle interpreter after the deadline", async () => {
+  let ticks = 0;
+  const vm = fakeVm({ exec: () => ({ exitCode: 0, stdout: procSample("R", ticks += 100, true), stderr: "" }) });
+  await assert.rejects(waitUntilIdle(vm, 42, { intervalMs: 1, quietSamples: 3, timeoutMs: 30 }), /idle/);
 });

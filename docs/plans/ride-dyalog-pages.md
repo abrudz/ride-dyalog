@@ -58,11 +58,15 @@ needs them), `SALT`, `StartupSession`, `Library`, `ws/*.dws`. Consider adding `h
 `ws` samples only if size allows (Pages limit 100 MB/file, 1 GB/site).
 
 ### 2. Guest launch (`src/guest.mjs`)
-As TryAPL: mount `/dev/wdb` read-only at `/mnt`, `vm.spawn` dyalog under `/bin/sh` with
-`term: "xterm"`, tty output redirected to `/tmp/dyalog.log` (avoids the quadratic tty redraw
-hang), env `DYALOG`, `LD_LIBRARY_PATH`, `ENABLE_CEF=0`, `RIDE_INIT=serve:127.0.0.1:4502`,
-`RIDE_SPAWNED=1`, `detachable` for snapshots. Connect with the existing retry loop on
-`ECONNREFUSED`.
+Mount `/dev/wdb` read-only at `/mnt`. Dyalog echoes input to RIDE only when its standard input
+and error are a terminal, so it runs unredirected on a pty owned by `script` inside the guest,
+detached from the SDK's terminal sessions with `setsid` (a snapshot restore then needs no terminal
+reattach, which would leave Dyalog's prompt in its input line). Environment: `DYALOG`,
+`LD_LIBRARY_PATH`, `ENABLE_CEF=0`, `RIDE_INIT=serve:127.0.0.1:4502` and the variables desktop RIDE
+sets (`RIDE_SPAWNED`, `CLASSICMODE`, `SINGLETRACE`, `AUTOCOMPLETE_PREFIXSIZE`, `APLK0`). The host
+finds the process with `pidof`, watches for its exit, and connects with a retry loop on
+`ECONNREFUSED`. A terminal on standard input caps input lines at about 830 characters; Dyalog
+reports longer lines in an INPUT LIMIT dialog.
 
 ### 3. WebSocket shim (`src/ws-shim.mjs`)
 A class `RideSocket` installed as `window.WebSocket` before RIDE's scripts:
@@ -78,7 +82,7 @@ A class `RideSocket` installed as `window.WebSocket` before RIDE's scripts:
 Port of TryAPL `runtime.mjs` start path only (RIDE handles everything after connect):
 `checkSupport()` + `crossOriginIsolated` + JSPI check, progress overlay over RIDE's splash
 (downloading / booting / starting Dyalog), warm start from `disk/dyalog.snapshot.gz` with
-`createKernel({restore, transferRestore: true})` + `vm.attach`, fallback to cold boot, `?cold`
+`createKernel({restore, transferRestore: true})` + locate the interpreter, fallback to cold boot, `?cold`
 query to force it. VM options: `{worker: true, cpus: 1, memoryMiB: 256}` (raise if RIDE
 workloads need it; snapshot excludes free pages).
 
@@ -96,8 +100,9 @@ workloads need it; snapshot excludes free pages).
 5. Generate third-party notices (RIDE `generate-licenses.js` output + unkernel licences +
    Dyalog `LICENSE`).
 
-Then `make-snapshot.mjs` boots `dist/` in Node (as TryAPL), waits for the RIDE handshake,
-closes RIDE, `vm.snapshot({stop: true})`, writes `dist/disk/dyalog.snapshot.gz`.
+Then `make-snapshot.mjs` boots `dist/` in Node, waits until Dyalog is idle (RIDE port listening,
+process sleeping, CPU time no longer advancing) without connecting a RIDE client,
+`vm.snapshot({stop: true})`, writes `dist/disk/dyalog.snapshot.gz`.
 
 ### 6. Deployment (`.github/workflows/pages.yml`)
 On push to `main` and `workflow_dispatch`: Node 24, `npm ci`, `prepare-guest.sh`, `npm test`,
@@ -110,9 +115,8 @@ source "GitHub Actions". No binaries committed; everything is fetched on the run
 - Snapshots carry each HTTP disk's URL + size + ETag. Build the snapshot by booting `dist/` over
   local HTTP, and rebase disk records to the live origin at restore (TryAPL `snapshot.mjs`
   `rebase()`); fall back to cold boot on any mismatch.
-- Live vsock/TCP connections do not survive a restore: close RIDE before snapshotting and call
-  `vm.connect(4502)` again after `vm.attach`. TryAPL confirms Dyalog's SERVE mode accepts the
-  new connection.
+- Live vsock/TCP connections do not survive a restore: no RIDE client is connected when the
+  snapshot is taken, and the page connects after the restore.
 - Disks need Range support with stable ETags; github.io works in TryAPL's deployment.
 - One CPU does not strictly need cross-origin isolation, but keep TryAPL's service worker so
   SharedArrayBuffer transport is available and behaviour matches the proven deployment.
@@ -124,7 +128,7 @@ source "GitHub Actions". No binaries committed; everything is fetched on the run
   in the shim rather than patching RIDE.
 - Browser `D.send` lacks Electron's `promptType` gating; zero-footprint mode already lives
   with this.
-- Execute lines over ~4080 chars are truncated by Dyalog's tty buffer (documented limit).
+- Input lines over about 830 characters raise Dyalog's INPUT LIMIT dialog (terminal input limit).
 - `)SAVE` is lost on reload (in-memory overlay). Follow-up: OPFS persistent disk.
 - Browser support: Chromium-based and current Firefox (JSPI + cross-origin isolation).
 

@@ -97,7 +97,7 @@ await compileStyles();
 const { version } = await writeVersion(tag);
 
 for (const name of ["sw.js", "sw-register.js"]) await cp(`${here}src/${name}`, dist + name);
-for (const name of ["page.mjs", "boot.mjs", "guest.mjs", "ride-frame.mjs", "ws-shim.mjs"]) {
+for (const name of ["page.mjs", "boot.mjs", "guest.mjs", "readiness.mjs", "ride-frame.mjs", "snapshot.mjs", "ws-shim.mjs"]) {
   await cp(`${here}src/${name}`, `${dist}rd/${name}`);
 }
 for (const name of ["web.mjs", "unkernel.wasm", "_chunks/core.mjs", "_chunks/vk-host.mjs", "_chunks/vk-shader.mjs"]) {

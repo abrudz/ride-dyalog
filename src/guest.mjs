@@ -4,8 +4,7 @@
 export const RIDE_PORT = 4502;
 export const MOUNT = "/mnt";
 const OUTPUT_KEPT = 4096;
-// How long, in guest time, a detached interpreter waits for a restored snapshot to reattach.
-const DETACH_MS = 120_000;
+const EXIT_REPORT = "/tmp/dyalog.exit";
 export const guestOptions = { cpus: 1, memoryMiB: 256 };
 
 export async function mountInterpreter(vm) {
@@ -15,36 +14,87 @@ export async function mountInterpreter(vm) {
   if (result.exitCode !== 0) throw new Error(`Mounting the Dyalog disk failed: ${result.stderr.trim()}`);
 }
 
-// Dyalog echoes input lines to RIDE (output type 14) only when its standard input and error are
-// a terminal, so it runs on a pty with nothing redirected. With a terminal on stdin it also caps
-// input lines (about 830 characters) and reports longer ones in an INPUT LIMIT dialog.
-// The environment matches what desktop RIDE sets when it starts an interpreter.
-// With `attach`, takes over the detached session a restored snapshot recorded instead.
-export async function startInterpreter(vm, { attach, detachable = false } = {}) {
-  const child = attach
-    ? await vm.attach(attach, { replay: false, timeout: 30_000 })
-    : await vm.spawn(`${MOUNT}/dyalog`, [], {
-      term: "xterm", detachable, detachTimeout: DETACH_MS,
-      env: {
-        DYALOG: MOUNT, LD_LIBRARY_PATH: `${MOUNT}/lib`, ENABLE_CEF: "0",
-        RIDE_INIT: `serve:127.0.0.1:${RIDE_PORT}`, RIDE_SPAWNED: "1",
-        CLASSICMODE: "1", SINGLETRACE: "1", AUTOCOMPLETE_PREFIXSIZE: "0", APLK0: "default",
-      },
-    });
-  // The pty output must be read, or the guest program stalls once the vsock window fills. The
-  // end of it is kept to explain an interpreter that exits.
-  let kept = new Uint8Array(0);
-  child.output.pipeTo(new WritableStream({
-    write(chunk) {
-      const joined = new Uint8Array(kept.length + chunk.length);
-      joined.set(kept);
-      joined.set(chunk, kept.length);
-      kept = joined.subarray(Math.max(0, joined.length - OUTPUT_KEPT));
-    },
-  })).catch(() => {});
-  const recentOutput = () => new TextDecoder().decode(kept)
-    .replace(/\x1b\[[0-9;?]*[A-Za-z]|\x1b[=>M]/g, "").replace(/\r/g, "").trim();
-  return { child, exited: child.ended, recentOutput };
+// Dyalog echoes input lines to RIDE (output type 14) only when its standard input and error are a
+// terminal. With a terminal on stdin it also caps input lines (about 830 characters) and reports
+// longer ones in an INPUT LIMIT dialog.
+//
+// The terminal belongs to `script` inside the guest, and setsid detaches the whole pipeline from
+// the SDK's terminal sessions. A snapshot restore therefore resumes Dyalog without detaching or
+// reattaching a terminal; a reattach makes Dyalog redraw its screen and keep the prompt in its
+// input line, which doubles the indentation of the first line it echoes. tail -f keeps script's
+// input open. When Dyalog ends, its exit status and the end of its terminal output are written to
+// EXIT_REPORT.
+const LAUNCH = [
+  "exec </dev/null >/dev/null 2>&1;",
+  "tail -f /dev/null |",
+  `{ script -qfec "stty cols 80 rows 25; exec ${MOUNT}/dyalog" /dev/null; echo "[exit $?]"; } |`,
+  `tail -c ${OUTPUT_KEPT} > ${EXIT_REPORT}`,
+].join(" ");
+
+// The environment desktop RIDE sets when it starts an interpreter, plus the RIDE server.
+const ENVIRONMENT = {
+  DYALOG: MOUNT, LD_LIBRARY_PATH: `${MOUNT}/lib`, ENABLE_CEF: "0", TERM: "xterm",
+  RIDE_INIT: `serve:127.0.0.1:${RIDE_PORT}`, RIDE_SPAWNED: "1",
+  CLASSICMODE: "1", SINGLETRACE: "1", AUTOCOMPLETE_PREFIXSIZE: "0", APLK0: "default",
+};
+
+export async function startInterpreter(vm, options = {}) {
+  const result = await vm.exec("setsid", ["-f", "sh", "-c", LAUNCH], { env: ENVIRONMENT, signal: AbortSignal.timeout(30_000) });
+  if (result.exitCode !== 0) throw new Error(`Starting Dyalog failed: ${result.stderr.trim()}`);
+  return attachInterpreter(vm, options);
+}
+
+// Finds the running interpreter, after a start or a snapshot restore, and watches for its end.
+// `exited` resolves to { exitCode, output } with the end of its terminal output.
+export async function attachInterpreter(vm, { timeoutMs = 30_000, retryMs = 100 } = {}) {
+  const deadline = performance.now() + timeoutMs;
+  let pid;
+  for (;;) {
+    const result = await vm.exec("pidof", ["-s", "dyalog"], { signal: AbortSignal.timeout(10_000) });
+    pid = Number.parseInt(result.stdout, 10);
+    if (result.exitCode === 0 && pid > 0) break;
+    if (performance.now() >= deadline) throw new Error("Dyalog is not running");
+    await new Promise((resolve) => setTimeout(resolve, retryMs));
+  }
+  // The pause lets the launch pipeline write its report after the process has gone.
+  const exited = vm.exec("sh", ["-c", `while kill -0 ${pid} 2>/dev/null; do sleep 1; done; sleep 1; cat ${EXIT_REPORT} 2>/dev/null`])
+    .then(({ stdout }) => parseExitReport(stdout));
+  return { pid, exited };
+}
+
+function parseExitReport(text) {
+  const clean = text.replace(/\x1b\[[0-9;?]*[A-Za-z]|\x1b[=>M]/g, "").replace(/\r/g, "");
+  const status = /\[exit (\d+)\]\s*$/.exec(clean);
+  return {
+    exitCode: status ? Number(status[1]) : null,
+    output: (status ? clean.slice(0, status.index) : clean).trim(),
+  };
+}
+
+// Resolves once Dyalog has finished starting its session and waits for input: its RIDE server is
+// listening, and over `quietSamples` consecutive samples the process is sleeping (state S, so not
+// blocked on a disk read) with its CPU time advanced by at most one tick per sample. Unlike a RIDE
+// handshake this leaves no client history in the interpreter, so a snapshot taken now behaves
+// like a fresh interpreter for the first RIDE connection.
+export async function waitUntilIdle(vm, pid, { intervalMs = 1000, quietSamples = 3, timeoutMs = 180_000 } = {}) {
+  const deadline = performance.now() + timeoutMs;
+  const listener = new RegExp(` [0-9A-F]+:${RIDE_PORT.toString(16).toUpperCase().padStart(4, "0")} [0-9A-F]+:0000 0A `);
+  let previous;
+  let quiet = 0;
+  for (;;) {
+    const result = await vm.exec("cat", [`/proc/${pid}/stat`, "/proc/net/tcp"], { signal: AbortSignal.timeout(10_000) });
+    if (result.exitCode !== 0) throw new Error(`Reading the interpreter's state failed: ${result.stderr.trim()}`);
+    const [stat, ...tcp] = result.stdout.split("\n");
+    // Fields after the parenthesised command name: state is the first, utime and stime the 12th and 13th.
+    const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+    const ticks = Number(fields[11]) + Number(fields[12]);
+    const settled = fields[0] === "S" && tcp.some((line) => listener.test(line)) && previous !== undefined && ticks - previous <= 1;
+    quiet = settled ? quiet + 1 : 0;
+    previous = ticks;
+    if (quiet >= quietSamples) return;
+    if (performance.now() >= deadline) throw new Error(`Dyalog did not become idle within ${timeoutMs} ms`);
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+  }
 }
 
 // The RIDE server starts listening some time after the process starts; until then connections

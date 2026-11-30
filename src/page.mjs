@@ -3,6 +3,8 @@
 // the #rdboot overlay and mirrored to <html data-rd-state> for tests.
 import * as sdk from "./sdk/web.mjs";
 import { createRuntime } from "./boot.mjs";
+import { readinessTracker } from "./readiness.mjs";
+import { SNAPSHOT_FILE } from "./snapshot.mjs";
 import { rideSocketClass } from "./ws-shim.mjs";
 
 const el = (id) => document.getElementById(id);
@@ -15,6 +17,7 @@ restart.addEventListener("click", () => location.reload());
 
 const MESSAGES = {
   loading: "Loading.",
+  resuming: "Resuming a ready interpreter.",
   downloading: "Downloading Linux.",
   booting: "Booting Linux.",
   starting: "Starting Dyalog APL. A cold start takes about half a minute.",
@@ -33,7 +36,7 @@ function show(status) {
   state = status.state;
   document.documentElement.dataset.rdState = state;
   overlay.hidden = state === "ready";
-  message.textContent = MESSAGES[state] ?? "";
+  message.textContent = (state === "starting" && status.warm ? "Connecting to Dyalog APL." : MESSAGES[state]) ?? "";
   progress.hidden = state !== "downloading" || !status.total;
   if (state === "downloading" && status.total) {
     progress.max = status.total;
@@ -47,28 +50,25 @@ function show(status) {
 
 show({ state: "loading" });
 const asset = (name) => new URL(`../disk/${name}`, import.meta.url).href;
+// ?cold skips the snapshot and boots Linux and Dyalog from scratch.
 const runtime = createRuntime({
   sdk,
-  assets: { distro: asset("debian.erofs"), disk: asset("dyalog.ext4") },
+  assets: { distro: asset("debian.erofs"), disk: asset("dyalog.ext4"), snapshot: asset(SNAPSHOT_FILE) },
+  cold: new URLSearchParams(location.search).has("cold"),
   onStatus: show,
 });
-
-// RIDE is usable once the interpreter shows its first idle prompt.
-const isIdlePrompt = (data) => {
-  if (!data.startsWith('["SetPromptType"')) return false;
-  const [, args] = JSON.parse(data);
-  return args.type === 1;
-};
 
 const RideSocket = rideSocketClass(() => runtime.connect());
 window.WebSocket = class extends RideSocket {
   constructor(url) {
     super(url);
-    const onMessage = (event) => {
-      if (!isIdlePrompt(event.data)) return;
+    // RIDE handles received messages from a queue it runs at most 20 ms later; the delay lets it
+    // apply the session log before the overlay hands over the session.
+    const observe = readinessTracker(() => {
       this.removeEventListener("message", onMessage);
-      show({ state: "ready" });
-    };
+      setTimeout(() => show({ state: "ready" }), 100);
+    });
+    const onMessage = (event) => observe(event.data);
     this.addEventListener("message", onMessage);
     this.addEventListener("close", (event) => show({ state: "closed", detail: event.reason || undefined }));
   }

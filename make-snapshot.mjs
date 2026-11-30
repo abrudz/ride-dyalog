@@ -1,0 +1,44 @@
+// Takes the warm-start snapshot after build.mjs. Boots dist/ over local HTTP as the page does
+// (the snapshot records each disk by the URL it was read from; the page points those records at
+// its own URLs), waits until Dyalog is idle at its prompt and saves the VM to
+// dist/disk/dyalog.snapshot.gz. No RIDE client connects first, so the page's RIDE is the
+// interpreter's first client.
+import { createKernel, encodeSnapshot } from "unkernel/node";
+import { writeFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { gzipSync } from "node:zlib";
+import { serve } from "./serve.mjs";
+import { guestOptions, mountInterpreter, startInterpreter, waitUntilIdle } from "./src/guest.mjs";
+import { SNAPSHOT_FILE } from "./src/snapshot.mjs";
+
+const dist = fileURLToPath(new URL("dist/", import.meta.url));
+const started = performance.now();
+const seconds = () => ((performance.now() - started) / 1000).toFixed(1);
+const { server, url } = await serve({ port: 0 });
+let vm;
+try {
+  vm = await createKernel({
+    ...guestOptions, worker: false,
+    distro: `${url}disk/debian.erofs`,
+    disks: [{ kind: "http", url: `${url}disk/dyalog.ext4`, readOnly: true, prefetch: false }],
+  });
+  await mountInterpreter(vm);
+  const interpreter = await startInterpreter(vm);
+  await Promise.race([
+    waitUntilIdle(vm, interpreter.pid),
+    interpreter.exited.then((exit) => { throw new Error(`Dyalog ended while starting (${JSON.stringify(exit)})`); }),
+  ]);
+  const readyAfter = seconds();
+  const snapshot = await vm.snapshot({ stop: true });
+  vm = undefined;
+  const bytes = gzipSync(encodeSnapshot(snapshot), { level: 9 });
+  await writeFile(`${dist}disk/${SNAPSHOT_FILE}`, bytes);
+  console.log(`Snapshot of Dyalog, idle after ${readyAfter} s: dist/disk/${SNAPSHOT_FILE} ` +
+    `(${(bytes.length / 2 ** 20).toFixed(1)} MiB)`);
+} catch (error) {
+  console.error(`make-snapshot: ${error.stack}`);
+  process.exitCode = 1;
+} finally {
+  await vm?.stop().catch(() => {});
+  server.close();
+}

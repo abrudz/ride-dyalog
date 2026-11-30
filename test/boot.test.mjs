@@ -4,13 +4,20 @@ import { createRuntime } from "../src/boot.mjs";
 
 const assets = { distro: "https://example.test/disk/debian.erofs", disk: "https://example.test/disk/dyalog.ext4" };
 
-function fakes({ support = { ok: true, problems: [] }, mountFails = false, connect } = {}) {
+function fakes({ support = { ok: true, problems: [] }, mountFails = false, connect, restoreFails = false, attachFails = false } = {}) {
   const log = [];
   const exit = Promise.withResolvers();
-  const vm = { name: "vm" };
+  const vm = { name: "vm", stopped: false, async stop() { this.stopped = true; log.push("stop"); } };
   const sdk = {
+    decodeSnapshot: (bytes) => bytes,
     async checkSupport() { log.push("checkSupport"); return support; },
     async createKernel(options) {
+      if (options.restore) {
+        log.push("restore");
+        sdk.restoreOptions = options;
+        if (restoreFails) throw new Error("snapshot does not match");
+        return vm;
+      }
       log.push("createKernel");
       sdk.options = options;
       options.onProgress?.({ stage: "download", what: "kernel", url: "k", loaded: 5, total: 10, done: false });
@@ -24,7 +31,13 @@ function fakes({ support = { ok: true, problems: [] }, mountFails = false, conne
     async startInterpreter(v) {
       log.push("start");
       assert.equal(v, vm);
-      return { exited: exit.promise, recentOutput: () => "Dyalog terminal text" };
+      return { pid: 42, exited: exit.promise };
+    },
+    async attachInterpreter(v) {
+      log.push("attach");
+      assert.equal(v, vm);
+      if (attachFails) throw new Error("Dyalog is not running");
+      return { pid: 42, exited: exit.promise };
     },
     async connectRide(v, options) { log.push("connect"); guest.connectOptions = options; return connect ? connect() : { socket: true }; },
   };
@@ -108,8 +121,73 @@ test("reports the interpreter's exit with its last terminal output", async () =>
   const f = fakes();
   const { r, statuses } = runtime(f);
   await r.start();
-  f.exit.resolve({ exitCode: 0 });
+  f.exit.resolve({ exitCode: 0, output: "Dyalog terminal text" });
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(statuses.at(-1).state, "exited");
+  assert.match(statuses.at(-1).detail, /code 0/);
   assert.match(statuses.at(-1).detail, /Dyalog terminal text/);
+});
+
+const warmAssets = { ...assets, snapshot: "https://example.test/disk/dyalog.snapshot.gz" };
+const snapshot = { disks: [] };
+
+function warmRuntime(f, { load = async () => snapshot, ...extra } = {}) {
+  const loads = [];
+  const loadSnapshot = async (...args) => { loads.push(args); return load(); };
+  return { ...runtime(f, { assets: warmAssets, loadSnapshot, ...extra }), loads };
+}
+
+test("restores the published snapshot and finds its interpreter instead of booting", async () => {
+  const f = fakes();
+  const { r, loads } = warmRuntime(f);
+  await r.start();
+  assert.deepEqual(f.log, ["checkSupport", "restore", "attach"]);
+  assert.equal(f.sdk.restoreOptions.restore, snapshot);
+  assert.equal(f.sdk.restoreOptions.worker, true);
+  assert.equal(loads[0][0], f.sdk.decodeSnapshot);
+  assert.equal(loads[0][1], warmAssets);
+});
+
+test("reports resuming while it restores", async () => {
+  const f = fakes();
+  const { r, statuses } = warmRuntime(f);
+  await r.start();
+  assert.ok(statuses.some((s) => s.state === "resuming"));
+  assert.equal(statuses.at(-1).state, "starting");
+});
+
+test("boots when no snapshot is published", async () => {
+  const f = fakes();
+  const { r } = warmRuntime(f, { load: async () => undefined });
+  await r.start();
+  assert.deepEqual(f.log, ["checkSupport", "createKernel", "mount", "start"]);
+});
+
+test("boots when the snapshot cannot be loaded", async () => {
+  const f = fakes();
+  const { r } = warmRuntime(f, { load: async () => { throw new Error("disk changed"); } });
+  await r.start();
+  assert.deepEqual(f.log, ["checkSupport", "createKernel", "mount", "start"]);
+});
+
+test("boots when the snapshot cannot be restored", async () => {
+  const f = fakes({ restoreFails: true });
+  const { r } = warmRuntime(f);
+  await r.start();
+  assert.deepEqual(f.log, ["checkSupport", "restore", "createKernel", "mount", "start"]);
+});
+
+test("stops a restored VM without a running interpreter, then boots", async () => {
+  const f = fakes({ attachFails: true });
+  const { r } = warmRuntime(f);
+  await r.start();
+  assert.deepEqual(f.log, ["checkSupport", "restore", "attach", "stop", "createKernel", "mount", "start"]);
+});
+
+test("boots without fetching the snapshot when asked for a cold start", async () => {
+  const f = fakes();
+  const { r, loads } = warmRuntime(f, { cold: true });
+  await r.start();
+  assert.equal(loads.length, 0);
+  assert.deepEqual(f.log, ["checkSupport", "createKernel", "mount", "start"]);
 });
