@@ -46,7 +46,6 @@ const assets = {
   disk: "https://h.test/site/disk/dyalog.ext4",
 };
 const saved = () => ({
-  ttys: ["session-1"],
   disks: [
     { name: "wda", identity: "base http://127.0.0.1:9/disk/debian.erofs 100 \"old\"", stamp: "base http://127.0.0.1:9/disk/debian.erofs 100 \"old\"" },
     { name: "wdb", identity: "base http://127.0.0.1:9/disk/dyalog.ext4 200 \"old\"" },
@@ -63,7 +62,6 @@ test("returns nothing when no snapshot is published", async () => {
 test("decompresses a gzip snapshot and points its disks at the served files", async () => {
   const { fetchImpl } = site({ snapshot: gzipSync(encode(saved())) });
   const snapshot = await loadSnapshot(decode, assets, fetchImpl);
-  assert.deepEqual(snapshot.ttys, ["session-1"]);
   assert.equal(snapshot.disks[0].identity, "base https://h.test/site/disk/debian.erofs 100 \"debian.erofs\"");
   assert.equal(snapshot.disks[0].stamp, "base https://h.test/site/disk/debian.erofs 100 \"debian.erofs\"");
   assert.equal(snapshot.disks[1].identity, "base https://h.test/site/disk/dyalog.ext4 200 \"dyalog.ext4\"");
@@ -71,12 +69,7 @@ test("decompresses a gzip snapshot and points its disks at the served files", as
 
 test("accepts a snapshot that the browser has already decompressed", async () => {
   const { fetchImpl } = site({ snapshot: encode(saved()) });
-  assert.deepEqual((await loadSnapshot(decode, assets, fetchImpl)).ttys, ["session-1"]);
-});
-
-test("refuses a snapshot without exactly one interpreter session", async () => {
-  const { fetchImpl } = site({ snapshot: gzipSync(encode({ ...saved(), ttys: [] })) });
-  await assert.rejects(loadSnapshot(decode, assets, fetchImpl), /session/);
+  assert.equal((await loadSnapshot(decode, assets, fetchImpl)).disks.length, 2);
 });
 
 test("refuses a snapshot taken with disks of a different size", async () => {

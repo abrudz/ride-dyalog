@@ -16,11 +16,9 @@ const vm = await createKernel({
   disks: [{ kind: "file", path: local("dyalog.ext4"), readOnly: true }],
 });
 let session;
-let interpreter;
 try {
   await mountInterpreter(vm);
-  interpreter = await startInterpreter(vm);
-  const { exited } = interpreter;
+  const { exited } = await startInterpreter(vm);
   session = new RideSession(await connectRide(vm, { exited }));
   const version = await session.ready;
   console.log(`smoke: Dyalog ${version} ready after ${elapsed()}`);
@@ -28,7 +26,7 @@ try {
   if (output.trim() !== "2") throw new Error(`1+1 gave ${JSON.stringify(output)}`);
   console.log(`smoke: 1+1 → 2 after ${elapsed()}`);
 } catch (error) {
-  console.error(`smoke: ${error.stack}\n${interpreter?.recentOutput() ?? ""}`);
+  console.error(`smoke: ${error.stack}`);
   process.exitCode = 1;
 } finally {
   await session?.close().catch(() => {});

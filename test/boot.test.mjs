@@ -28,11 +28,16 @@ function fakes({ support = { ok: true, problems: [] }, mountFails = false, conne
   const guest = {
     guestOptions: { cpus: 1, memoryMiB: 256 },
     async mountInterpreter(v) { log.push("mount"); assert.equal(v, vm); if (mountFails) throw new Error("mount failed"); },
-    async startInterpreter(v, options = {}) {
-      log.push(options.attach ? `attach:${options.attach}` : "start");
+    async startInterpreter(v) {
+      log.push("start");
       assert.equal(v, vm);
-      if (options.attach && attachFails) throw new Error("no such session");
-      return { exited: exit.promise, recentOutput: () => "Dyalog terminal text" };
+      return { pid: 42, exited: exit.promise };
+    },
+    async attachInterpreter(v) {
+      log.push("attach");
+      assert.equal(v, vm);
+      if (attachFails) throw new Error("Dyalog is not running");
+      return { pid: 42, exited: exit.promise };
     },
     async connectRide(v, options) { log.push("connect"); guest.connectOptions = options; return connect ? connect() : { socket: true }; },
   };
@@ -116,14 +121,15 @@ test("reports the interpreter's exit with its last terminal output", async () =>
   const f = fakes();
   const { r, statuses } = runtime(f);
   await r.start();
-  f.exit.resolve({ exitCode: 0 });
+  f.exit.resolve({ exitCode: 0, output: "Dyalog terminal text" });
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(statuses.at(-1).state, "exited");
+  assert.match(statuses.at(-1).detail, /code 0/);
   assert.match(statuses.at(-1).detail, /Dyalog terminal text/);
 });
 
 const warmAssets = { ...assets, snapshot: "https://example.test/disk/dyalog.snapshot.gz" };
-const snapshot = { ttys: ["session-1"], disks: [] };
+const snapshot = { disks: [] };
 
 function warmRuntime(f, { load = async () => snapshot, ...extra } = {}) {
   const loads = [];
@@ -131,11 +137,11 @@ function warmRuntime(f, { load = async () => snapshot, ...extra } = {}) {
   return { ...runtime(f, { assets: warmAssets, loadSnapshot, ...extra }), loads };
 }
 
-test("restores the published snapshot and reattaches the interpreter instead of booting", async () => {
+test("restores the published snapshot and finds its interpreter instead of booting", async () => {
   const f = fakes();
   const { r, loads } = warmRuntime(f);
   await r.start();
-  assert.deepEqual(f.log, ["checkSupport", "restore", "attach:session-1"]);
+  assert.deepEqual(f.log, ["checkSupport", "restore", "attach"]);
   assert.equal(f.sdk.restoreOptions.restore, snapshot);
   assert.equal(f.sdk.restoreOptions.worker, true);
   assert.equal(loads[0][0], f.sdk.decodeSnapshot);
@@ -171,11 +177,11 @@ test("boots when the snapshot cannot be restored", async () => {
   assert.deepEqual(f.log, ["checkSupport", "restore", "createKernel", "mount", "start"]);
 });
 
-test("stops a restored VM whose interpreter cannot be reattached, then boots", async () => {
+test("stops a restored VM without a running interpreter, then boots", async () => {
   const f = fakes({ attachFails: true });
   const { r } = warmRuntime(f);
   await r.start();
-  assert.deepEqual(f.log, ["checkSupport", "restore", "attach:session-1", "stop", "createKernel", "mount", "start"]);
+  assert.deepEqual(f.log, ["checkSupport", "restore", "attach", "stop", "createKernel", "mount", "start"]);
 });
 
 test("boots without fetching the snapshot when asked for a cold start", async () => {

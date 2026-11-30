@@ -9,7 +9,7 @@
   "scripts": {
     "test": "node --test \"test/*.test.mjs\"",
     "smoke": "node test/smoke.mjs",
-    "build": "node build.mjs",
+    "build": "node build.mjs && node make-snapshot.mjs",
     "serve": "node serve.mjs",
     "serve:pages": "node serve.mjs --pages",
     "test:browser": "node test/browser-check.mjs"
