@@ -10,6 +10,11 @@ import { serve } from "../serve.mjs";
 const pages = process.argv.includes("--pages");
 const cold = process.argv.includes("--cold");
 const TIMEOUT_MS = 300_000;
+// Messages that do not indicate a fault in this site:
+// - Chrome disallows unload handlers by default and reports the ones RIDE's bundled jQuery and
+//   GoldenLayout register; nothing on the page depends on them.
+// - A missing favicon request.
+const KNOWN_NOISE = [/Permissions policy violation: unload is not allowed/, /favicon/];
 
 const { server, url } = await serve({ port: 0, pages });
 const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
@@ -62,7 +67,7 @@ try {
   await until(page, () => Object.keys(D.ide.wins).length > 1, "an editor window");
   console.log(`browser-check: editor opened after ${elapsed()}`);
 
-  const unexpected = problems.filter((p) => !/favicon/.test(p));
+  const unexpected = problems.filter((p) => !KNOWN_NOISE.some((noise) => noise.test(p)));
   if (unexpected.length) throw new Error(`Unexpected errors in the page:\n${unexpected.join("\n")}`);
   console.log(`browser-check: passed (${pages ? "Pages simulation" : "isolation headers"}, ${cold ? "cold" : "default"} start)`);
 } catch (error) {
