@@ -2,7 +2,6 @@
   "name": "ride-dyalog",
   "private": true,
   "type": "module",
-  "license": "MIT",
   "engines": {
     "node": ">=24"
   },
@@ -12,7 +11,8 @@
     "build": "node build.mjs && node make-snapshot.mjs",
     "serve": "node serve.mjs",
     "serve:pages": "node serve.mjs --pages",
-    "test:browser": "node test/browser-check.mjs"
+    "test:browser": "node test/browser-check.mjs",
+    "check:site": "node check-site.mjs"
   },
   "dependencies": {
     "unkernel": "0.2.0-261127-3b71fa5"

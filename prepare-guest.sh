@@ -46,6 +46,7 @@ dpkg-deb --fsys-tarfile "$assets/dyalog.deb" |
         "$package_dir/SALT" "$package_dir/Library" "$package_dir/aplunicd.ini" \
         "$package_dir/ws"
 cp -a -- "$work/pkg/$package_dir/." "$work/root/"
+cp -- "$work/pkg/$package_dir/LICENSE" "$assets/dyalog-LICENSE"
 chmod -R u=rwX,go=rX "$work/root"
 chmod 755 "$work/root/dyalog"
 

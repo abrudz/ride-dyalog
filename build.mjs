@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import less from "less";
 import lessGlob from "less-plugin-glob";
 import { transformIndex } from "./src/index-html.mjs";
+import { buildNotices } from "./src/notices.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const dist = `${here}dist/`;
@@ -77,6 +78,7 @@ const tag = (await readFile(`${here}ride.ref`, "utf8")).trim();
 await need(`${sdk}web.mjs`, "Run npm ci.");
 await need(`${here}local/debian.erofs`, "Run ./prepare-guest.sh.");
 await need(`${here}local/dyalog.ext4`, "Run ./prepare-guest.sh.");
+await need(`${here}local/dyalog-LICENSE`, "Run ./prepare-guest.sh.");
 await checkoutRide(tag);
 
 await rm(dist, { recursive: true, force: true });
@@ -89,9 +91,9 @@ for (const dir of ["src", "lib", "style/fonts", "style/img"]) await cp(ride + di
 for (const name of ["style/bootstrap.css", "style/goldenlayout-base.css", "favicon.ico", "favicon.png", "D.png", "D.svg"]) {
   await cp(ride + name, dist + name);
 }
-await cp(`${ride}licence`, `${dist}licence.txt`);
-for (const dir of ["jquery/dist", "toastr/build", "monaco-editor/min"]) {
-  await cp(`${ride}node_modules/${dir}`, `${dist}node_modules/${dir}`, { recursive: true });
+const LIBRARIES = { jquery: "dist", toastr: "build", "monaco-editor": "min" };
+for (const [name, dir] of Object.entries(LIBRARIES)) {
+  await cp(`${ride}node_modules/${name}/${dir}`, `${dist}node_modules/${name}/${dir}`, { recursive: true });
 }
 await compileStyles();
 const { version } = await writeVersion(tag);
@@ -104,6 +106,10 @@ for (const name of ["web.mjs", "unkernel.wasm", "_chunks/core.mjs", "_chunks/vk-
   await cp(sdk + name, `${dist}rd/sdk/${name}`);
 }
 for (const name of ["debian.erofs", "dyalog.ext4"]) await cp(`${here}local/${name}`, `${dist}disk/${name}`);
+
+await writeFile(`${dist}THIRD-PARTY-NOTICES.txt`, await buildNotices({ ride, sdk: `${sdk}../`, libraries: Object.keys(LIBRARIES) }));
+await mkdir(`${dist}licences`, { recursive: true });
+await cp(`${here}local/dyalog-LICENSE`, `${dist}licences/dyalog.txt`);
 
 // GitHub Pages runs Jekyll by default, which drops paths starting with "_" (_/ and _chunks/).
 await writeFile(`${dist}.nojekyll`, "");
