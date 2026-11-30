@@ -29,7 +29,7 @@ full IDE (session, editor, tracer, workspace explorer, language bar) as a static
 ## Repository layout (abrudz/ride-dyalog)
 
 ```
-package.json            unkernel (pinned 0.2.0-261127-3b71fa5), playwright-core (dev)
+package.json            unkernel (pinned, same release as the Debian image), playwright-core (dev)
 ride.ref                pinned dyalog/ride tag or commit
 prepare-guest.sh        adapted from TryAPL demo/prepare-guest.sh
 build.mjs               assemble dist/ (RIDE static files + shim + SDK + disks)
@@ -110,8 +110,8 @@ On push to `main` and `workflow_dispatch`: Node 24, `npm ci`, `prepare-guest.sh`
 source "GitHub Actions". No binaries committed; everything is fetched on the runner.
 
 ## unkernel constraints carried over from TryAPL
-- Pin the npm release TryAPL ships with (`0.2.0-261127-3b71fa5`); move to 0.3.x as a separate
-  change once the smoke and browser tests pass on it.
+- The SDK version in `package.json` and the unkernel release the Debian image comes from are the
+  same release (`test/versions.test.mjs`); upgrades move both together.
 - Snapshots carry each HTTP disk's URL + size + ETag. Build the snapshot by booting `dist/` over
   local HTTP, and rebase disk records to the live origin at restore (TryAPL `snapshot.mjs`
   `rebase()`); fall back to cold boot on any mismatch.

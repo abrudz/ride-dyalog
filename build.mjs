@@ -9,6 +9,7 @@ import less from "less";
 import lessGlob from "less-plugin-glob";
 import { transformIndex } from "./src/index-html.mjs";
 import { buildNotices } from "./src/notices.mjs";
+import { sdkModules } from "./src/sdk-files.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const dist = `${here}dist/`;
@@ -102,9 +103,7 @@ for (const name of ["sw.js", "sw-register.js"]) await cp(`${here}src/${name}`, d
 for (const name of ["page.mjs", "boot.mjs", "guest.mjs", "readiness.mjs", "ride-frame.mjs", "snapshot.mjs", "ws-shim.mjs"]) {
   await cp(`${here}src/${name}`, `${dist}rd/${name}`);
 }
-for (const name of ["web.mjs", "unkernel.wasm", "_chunks/core.mjs", "_chunks/vk-host.mjs", "_chunks/vk-shader.mjs"]) {
-  await cp(sdk + name, `${dist}rd/sdk/${name}`);
-}
+for (const name of [...await sdkModules(sdk), "unkernel.wasm"]) await cp(sdk + name, `${dist}rd/sdk/${name}`);
 for (const name of ["debian.erofs", "dyalog.ext4"]) await cp(`${here}local/${name}`, `${dist}disk/${name}`);
 
 await writeFile(`${dist}THIRD-PARTY-NOTICES.txt`, await buildNotices({ ride, sdk: `${sdk}../`, libraries: Object.keys(LIBRARIES) }));
