@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import less from "less";
 import lessGlob from "less-plugin-glob";
 import { transformIndex } from "./src/index-html.mjs";
+import { publishImage, writeManifest } from "./src/disk-publish.mjs";
 import { buildNotices } from "./src/notices.mjs";
 import { sdkModules } from "./src/sdk-files.mjs";
 
@@ -85,7 +86,6 @@ await checkoutRide(tag);
 await rm(dist, { recursive: true, force: true });
 await mkdir(`${dist}style`, { recursive: true });
 await mkdir(`${dist}rd/sdk/_chunks`, { recursive: true });
-await mkdir(`${dist}disk`, { recursive: true });
 
 await writeFile(`${dist}index.html`, transformIndex(await readFile(`${ride}index.html`, "utf8")));
 for (const dir of ["src", "lib", "style/fonts", "style/img"]) await cp(ride + dir, dist + dir, { recursive: true });
@@ -100,21 +100,20 @@ await compileStyles();
 const { version } = await writeVersion(tag);
 
 for (const name of ["sw.js", "sw-register.js"]) await cp(`${here}src/${name}`, dist + name);
-for (const name of ["page.mjs", "boot.mjs", "guest.mjs", "readiness.mjs", "ride-frame.mjs", "snapshot.mjs", "ws-shim.mjs"]) {
+for (const name of ["page.mjs", "boot.mjs", "guest.mjs", "manifest.mjs", "readiness.mjs", "ride-frame.mjs", "snapshot.mjs", "ws-shim.mjs"]) {
   await cp(`${here}src/${name}`, `${dist}rd/${name}`);
 }
 for (const name of [...await sdkModules(sdk), "unkernel.wasm"]) await cp(sdk + name, `${dist}rd/sdk/${name}`);
-for (const name of ["debian.erofs", "dyalog.ext4"]) await cp(`${here}local/${name}`, `${dist}disk/${name}`);
+// Content-derived paths and a fixed time keep disk reads valid across deployments (see
+// src/disk-publish.mjs); make-snapshot.mjs adds the snapshot to the manifest.
+await writeManifest(dist, {
+  distro: await publishImage(`${here}local/debian.erofs`, dist, "debian.erofs"),
+  disk: await publishImage(`${here}local/dyalog.ext4`, dist, "dyalog.ext4"),
+});
 
 await writeFile(`${dist}THIRD-PARTY-NOTICES.txt`, await buildNotices({ ride, sdk: `${sdk}../`, libraries: Object.keys(LIBRARIES) }));
 await mkdir(`${dist}licences`, { recursive: true });
 await cp(`${here}local/dyalog-LICENSE`, `${dist}licences/dyalog.txt`);
-
-// Sample files for reading which extensions GitHub Pages serves without compression. They exist
-// only until the disk images are renamed accordingly.
-await mkdir(`${dist}probe`, { recursive: true });
-const PROBE_EXTENSIONS = ["img", "iso", "raw", "dmg", "vhd", "vhdx", "qcow2", "vmdk", "zip", "tar", "xz", "zst", "7z", "bz2", "lz4", "wim", "cab", "rpm", "deb", "apk", "jar", "pdf", "mp4", "webm", "png", "gz", "bin", "dat", "ext4", "erofs"];
-for (const ext of PROBE_EXTENSIONS) await writeFile(`${dist}probe/sample.${ext}`, "ride-dyalog compression probe\n".repeat(2048));
 
 // GitHub Pages runs Jekyll by default, which drops paths starting with "_" (_/ and _chunks/).
 await writeFile(`${dist}.nojekyll`, "");

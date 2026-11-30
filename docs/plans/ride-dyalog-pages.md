@@ -95,8 +95,10 @@ workloads need it; snapshot excludes free pages).
 3. Transform `dist/index.html`: replace CSP with one allowing `'wasm-unsafe-eval'`,
    `worker-src 'self' blob:`; insert `sw-register.js` and the module shim before RIDE's
    scripts; add the boot overlay markup; set a title.
-4. Copy unkernel `dist/web.mjs`, `unkernel.wasm`, `_chunks/` to `dist/sdk/`, and the guest
-   disks to `dist/disk/`. Write `.nojekyll` (Pages otherwise drops `_chunks/` and `_/`).
+4. Copy the unkernel SDK's browser modules and `unkernel.wasm` to `dist/rd/sdk/`. Publish the
+   guest disks under `dist/disk/<content digest>/` with a fixed modification time, listed in
+   `dist/disk/manifest.json`, so an unchanged image keeps its URL and ETag across deployments.
+   Write `.nojekyll` (Pages otherwise drops `_chunks/` and `_/`).
 5. Generate third-party notices (RIDE `generate-licenses.js` output + unkernel licences +
    Dyalog `LICENSE`).
 

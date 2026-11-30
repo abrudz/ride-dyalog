@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { serve } from "./serve.mjs";
 import { guestOptions, mountInterpreter, startInterpreter, waitUntilIdle } from "./src/guest.mjs";
+import { readManifest, writeManifest } from "./src/disk-publish.mjs";
 import { SNAPSHOT_FILE } from "./src/snapshot.mjs";
 
 const dist = fileURLToPath(new URL("dist/", import.meta.url));
@@ -17,10 +18,11 @@ const seconds = () => ((performance.now() - started) / 1000).toFixed(1);
 const { server, url } = await serve({ port: 0 });
 let vm;
 try {
+  const images = await readManifest(dist);
   vm = await createKernel({
     ...guestOptions, worker: false,
-    distro: `${url}disk/debian.erofs`,
-    disks: [{ kind: "http", url: `${url}disk/dyalog.ext4`, readOnly: true, prefetch: false }],
+    distro: url + images.distro,
+    disks: [{ kind: "http", url: url + images.disk, readOnly: true, prefetch: false }],
   });
   await mountInterpreter(vm);
   const interpreter = await startInterpreter(vm);
@@ -33,6 +35,7 @@ try {
   vm = undefined;
   const bytes = gzipSync(encodeSnapshot(snapshot), { level: 9 });
   await writeFile(`${dist}disk/${SNAPSHOT_FILE}`, bytes);
+  await writeManifest(dist, { snapshot: `disk/${SNAPSHOT_FILE}` });
   console.log(`Snapshot of Dyalog, idle after ${readyAfter} s: dist/disk/${SNAPSHOT_FILE} ` +
     `(${(bytes.length / 2 ** 20).toFixed(1)} MiB)`);
 } catch (error) {
