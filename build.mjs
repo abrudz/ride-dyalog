@@ -110,6 +110,12 @@ await writeFile(`${dist}THIRD-PARTY-NOTICES.txt`, await buildNotices({ ride, sdk
 await mkdir(`${dist}licences`, { recursive: true });
 await cp(`${here}local/dyalog-LICENSE`, `${dist}licences/dyalog.txt`);
 
+// Sample files for reading which extensions GitHub Pages serves without compression. They exist
+// only until the disk images are renamed accordingly.
+await mkdir(`${dist}probe`, { recursive: true });
+const PROBE_EXTENSIONS = ["img", "iso", "raw", "dmg", "vhd", "vhdx", "qcow2", "vmdk", "zip", "tar", "xz", "zst", "7z", "bz2", "lz4", "wim", "cab", "rpm", "deb", "apk", "jar", "pdf", "mp4", "webm", "png", "gz", "bin", "dat", "ext4", "erofs"];
+for (const ext of PROBE_EXTENSIONS) await writeFile(`${dist}probe/sample.${ext}`, "ride-dyalog compression probe\n".repeat(2048));
+
 // GitHub Pages runs Jekyll by default, which drops paths starting with "_" (_/ and _chunks/).
 await writeFile(`${dist}.nojekyll`, "");
 
