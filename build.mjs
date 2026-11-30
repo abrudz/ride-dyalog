@@ -104,8 +104,8 @@ for (const name of ["page.mjs", "boot.mjs", "guest.mjs", "manifest.mjs", "readin
   await cp(`${here}src/${name}`, `${dist}rd/${name}`);
 }
 for (const name of [...await sdkModules(sdk), "unkernel.wasm"]) await cp(sdk + name, `${dist}rd/sdk/${name}`);
-// Content-derived paths and a fixed time keep disk reads valid across deployments (see
-// src/disk-publish.mjs); make-snapshot.mjs adds the snapshot to the manifest.
+// Content-derived paths keep disk reads valid across deployments (see src/disk-publish.mjs);
+// make-snapshot.mjs adds the snapshot to the manifest.
 await writeManifest(dist, {
   distro: await publishImage(`${here}local/debian.erofs`, dist, "debian.erofs"),
   disk: await publishImage(`${here}local/dyalog.ext4`, dist, "dyalog.ext4"),
