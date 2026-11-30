@@ -3,12 +3,23 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "test": "node --test \"test/*.test.mjs\"",
-    "smoke": "node test/smoke.mjs"
+    "smoke": "node test/smoke.mjs",
+    "build": "node build.mjs",
+    "serve": "node serve.mjs",
+    "serve:pages": "node serve.mjs --pages",
+    "test:browser": "node test/browser-check.mjs"
   },
   "dependencies": {
     "unkernel": "0.2.0-261127-3b71fa5"
+  },
+  "devDependencies": {
+    "less": "4.2.2",
+    "less-plugin-glob": "3.0.0",
+    "playwright-core": "1.61.0"
   }
 }

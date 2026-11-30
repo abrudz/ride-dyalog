@@ -3,7 +3,7 @@
 
 export const RIDE_PORT = 4502;
 export const MOUNT = "/mnt";
-export const LOG = "/tmp/dyalog.log";
+const OUTPUT_KEPT = 4096;
 // How long, in guest time, a detached interpreter waits for a restored snapshot to reattach.
 const DETACH_MS = 120_000;
 export const guestOptions = { cpus: 1, memoryMiB: 256 };
@@ -15,22 +15,36 @@ export async function mountInterpreter(vm) {
   if (result.exitCode !== 0) throw new Error(`Mounting the Dyalog disk failed: ${result.stderr.trim()}`);
 }
 
-// Dyalog needs a terminal on stdin, but drawing RIDE input on it is quadratic in the line length
-// and stalls on long lines, so its terminal output goes to a log that is read only on failure.
+// Dyalog echoes input lines to RIDE (output type 14) only when its standard input and error are
+// a terminal, so it runs on a pty with nothing redirected. With a terminal on stdin it also caps
+// input lines (about 830 characters) and reports longer ones in an INPUT LIMIT dialog.
+// The environment matches what desktop RIDE sets when it starts an interpreter.
 // With `attach`, takes over the detached session a restored snapshot recorded instead.
 export async function startInterpreter(vm, { attach, detachable = false } = {}) {
   const child = attach
     ? await vm.attach(attach, { replay: false, timeout: 30_000 })
-    : await vm.spawn("/bin/sh", ["-c", `exec ${MOUNT}/dyalog >${LOG} 2>&1`], {
+    : await vm.spawn(`${MOUNT}/dyalog`, [], {
       term: "xterm", detachable, detachTimeout: DETACH_MS,
       env: {
         DYALOG: MOUNT, LD_LIBRARY_PATH: `${MOUNT}/lib`, ENABLE_CEF: "0",
         RIDE_INIT: `serve:127.0.0.1:${RIDE_PORT}`, RIDE_SPAWNED: "1",
+        CLASSICMODE: "1", SINGLETRACE: "1", AUTOCOMPLETE_PREFIXSIZE: "0", APLK0: "default",
       },
     });
-  // Unread pty output stalls the guest program once the vsock window fills.
-  child.output.pipeTo(new WritableStream()).catch(() => {});
-  return { child, exited: child.ended };
+  // The pty output must be read, or the guest program stalls once the vsock window fills. The
+  // end of it is kept to explain an interpreter that exits.
+  let kept = new Uint8Array(0);
+  child.output.pipeTo(new WritableStream({
+    write(chunk) {
+      const joined = new Uint8Array(kept.length + chunk.length);
+      joined.set(kept);
+      joined.set(chunk, kept.length);
+      kept = joined.subarray(Math.max(0, joined.length - OUTPUT_KEPT));
+    },
+  })).catch(() => {});
+  const recentOutput = () => new TextDecoder().decode(kept)
+    .replace(/\x1b\[[0-9;?]*[A-Za-z]|\x1b[=>M]/g, "").replace(/\r/g, "").trim();
+  return { child, exited: child.ended, recentOutput };
 }
 
 // The RIDE server starts listening some time after the process starts; until then connections
@@ -51,14 +65,5 @@ export async function connectRide(vm, { exited, timeoutMs = 30_000, retryMs = 10
       if (error.code !== "ECONNREFUSED" || performance.now() >= deadline) throw error;
       await orEnded(new Promise((resolve) => setTimeout(resolve, retryMs)));
     }
-  }
-}
-
-export async function startupLog(vm) {
-  try {
-    const result = await vm.exec("tail", ["-c", "2000", LOG], { signal: AbortSignal.timeout(10_000) });
-    return result.stdout.replace(/\x1b\[[0-9;?]*[A-Za-z]|\x1b[=>M]/g, "").trim();
-  } catch {
-    return "";
   }
 }

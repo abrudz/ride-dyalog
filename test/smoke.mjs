@@ -2,7 +2,7 @@
 // over RIDE. Exits non-zero on any failure.
 import { createKernel } from "unkernel/node";
 import { fileURLToPath } from "node:url";
-import { connectRide, guestOptions, mountInterpreter, startInterpreter, startupLog } from "../src/guest.mjs";
+import { connectRide, guestOptions, mountInterpreter, startInterpreter } from "../src/guest.mjs";
 import { RideSession } from "../src/ride-session.mjs";
 
 const local = (name) => fileURLToPath(new URL(`../local/${name}`, import.meta.url));
@@ -16,9 +16,11 @@ const vm = await createKernel({
   disks: [{ kind: "file", path: local("dyalog.ext4"), readOnly: true }],
 });
 let session;
+let interpreter;
 try {
   await mountInterpreter(vm);
-  const { exited } = await startInterpreter(vm);
+  interpreter = await startInterpreter(vm);
+  const { exited } = interpreter;
   session = new RideSession(await connectRide(vm, { exited }));
   const version = await session.ready;
   console.log(`smoke: Dyalog ${version} ready after ${elapsed()}`);
@@ -26,7 +28,7 @@ try {
   if (output.trim() !== "2") throw new Error(`1+1 gave ${JSON.stringify(output)}`);
   console.log(`smoke: 1+1 → 2 after ${elapsed()}`);
 } catch (error) {
-  console.error(`smoke: ${error.stack}\n${await startupLog(vm).catch(() => "")}`);
+  console.error(`smoke: ${error.stack}\n${interpreter?.recentOutput() ?? ""}`);
   process.exitCode = 1;
 } finally {
   await session?.close().catch(() => {});

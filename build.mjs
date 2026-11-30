@@ -1,0 +1,111 @@
+// Builds the static site into dist/: RIDE's browser mode, from the dyalog/ride tag in ride.ref,
+// connected to a Dyalog interpreter that runs in the page. Paths are relative, so the site also
+// works under user.github.io/repo/.
+// Needs git, npm ci, and local/debian.erofs and local/dyalog.ext4 from prepare-guest.sh.
+import { execFileSync } from "node:child_process";
+import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import less from "less";
+import lessGlob from "less-plugin-glob";
+import { transformIndex } from "./src/index-html.mjs";
+
+const here = fileURLToPath(new URL(".", import.meta.url));
+const dist = `${here}dist/`;
+const ride = `${here}.ride/`;
+const sdk = `${here}node_modules/unkernel/dist/`;
+const RIDE_REPO = "https://github.com/Dyalog/ride.git";
+
+const exists = (path) => stat(path).then(() => true, () => false);
+const git = (...args) => execFileSync("git", ["-C", ride, ...args], { encoding: "utf8" }).trim();
+
+async function need(path, hint) {
+  if (!await exists(path)) throw new Error(`Missing ${path}. ${hint}`);
+}
+
+// A shallow checkout of the pinned tag with RIDE's runtime dependencies only; the Electron
+// toolchain is not needed for browser mode.
+async function checkoutRide(tag) {
+  let current;
+  try {
+    current = git("describe", "--tags", "--exact-match");
+  } catch {
+    current = undefined;
+  }
+  if (current !== tag) {
+    await rm(ride, { recursive: true, force: true });
+    execFileSync("git", ["-c", "advice.detachedHead=false", "clone", "--quiet", "--depth", "1", "--branch", tag, RIDE_REPO, ride], { stdio: "inherit" });
+  }
+  if (!await exists(`${ride}node_modules/monaco-editor/min`)) {
+    execFileSync("npm", ["ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"], { cwd: ride, stdio: "inherit" });
+  }
+}
+
+// RIDE's own build (grunt less) with the same options, writing into dist/ instead of the checkout.
+async function compileStyles() {
+  const sheets = { "ride-base.css": "layout.less", "dark-theme.css": "dark-theme.less", "light-theme.css": "light-theme.less" };
+  for (const [output, source] of Object.entries(sheets)) {
+    const filename = `${ride}style/${source}`;
+    const { css } = await less.render(await readFile(filename, "utf8"), {
+      filename, paths: [`${ride}style/less`], plugins: [lessGlob], strictMath: true,
+    });
+    await writeFile(`${dist}style/${output}`, css);
+  }
+}
+
+// RIDE's mk writes the same file; its version is the release tag.
+async function writeVersion(tag) {
+  const versionInfo = {
+    version: tag.replace(/^v/, ""),
+    date: git("show", "-s", "HEAD", "--pretty=format:%ci"),
+    rev: git("rev-parse", "HEAD"),
+  };
+  await mkdir(`${dist}_`, { recursive: true });
+  await writeFile(`${dist}_/version.js`, `D=${JSON.stringify({ versionInfo })}`);
+  return versionInfo;
+}
+
+async function sizeOf(dir) {
+  let total = 0;
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    const path = `${dir}/${entry.name}`;
+    total += entry.isDirectory() ? await sizeOf(path) : (await stat(path)).size;
+  }
+  return total;
+}
+
+const tag = (await readFile(`${here}ride.ref`, "utf8")).trim();
+await need(`${sdk}web.mjs`, "Run npm ci.");
+await need(`${here}local/debian.erofs`, "Run ./prepare-guest.sh.");
+await need(`${here}local/dyalog.ext4`, "Run ./prepare-guest.sh.");
+await checkoutRide(tag);
+
+await rm(dist, { recursive: true, force: true });
+await mkdir(`${dist}style`, { recursive: true });
+await mkdir(`${dist}rd/sdk/_chunks`, { recursive: true });
+await mkdir(`${dist}disk`, { recursive: true });
+
+await writeFile(`${dist}index.html`, transformIndex(await readFile(`${ride}index.html`, "utf8")));
+for (const dir of ["src", "lib", "style/fonts", "style/img"]) await cp(ride + dir, dist + dir, { recursive: true });
+for (const name of ["style/bootstrap.css", "style/goldenlayout-base.css", "favicon.ico", "favicon.png", "D.png", "D.svg"]) {
+  await cp(ride + name, dist + name);
+}
+await cp(`${ride}licence`, `${dist}licence.txt`);
+for (const dir of ["jquery/dist", "toastr/build", "monaco-editor/min"]) {
+  await cp(`${ride}node_modules/${dir}`, `${dist}node_modules/${dir}`, { recursive: true });
+}
+await compileStyles();
+const { version } = await writeVersion(tag);
+
+for (const name of ["sw.js", "sw-register.js"]) await cp(`${here}src/${name}`, dist + name);
+for (const name of ["page.mjs", "boot.mjs", "guest.mjs", "ride-frame.mjs", "ws-shim.mjs"]) {
+  await cp(`${here}src/${name}`, `${dist}rd/${name}`);
+}
+for (const name of ["web.mjs", "unkernel.wasm", "_chunks/core.mjs", "_chunks/vk-host.mjs", "_chunks/vk-shader.mjs"]) {
+  await cp(sdk + name, `${dist}rd/sdk/${name}`);
+}
+for (const name of ["debian.erofs", "dyalog.ext4"]) await cp(`${here}local/${name}`, `${dist}disk/${name}`);
+
+// GitHub Pages runs Jekyll by default, which drops paths starting with "_" (_/ and _chunks/).
+await writeFile(`${dist}.nojekyll`, "");
+
+console.log(`Built ${dist} with RIDE ${version} (${((await sizeOf(dist.slice(0, -1))) / 2 ** 20).toFixed(1)} MiB)`);

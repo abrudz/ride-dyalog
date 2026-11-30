@@ -1,0 +1,80 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { transformIndex } from "../src/index-html.mjs";
+
+// The parts of RIDE's index.html that the transformation depends on, in their upstream form.
+const RIDE_INDEX = `<!doctype html>
+<html>
+<head>
+  <title></title>
+  <meta charset=utf-8>
+  <meta http-equiv="Content-Security-Policy" content="script-src 'self' 'unsafe-inline'">
+  <link rel=stylesheet href='style/bootstrap.css'>
+  <script src="lib/fontawesome-all.min.js" defer></script>
+</head>
+<body>
+<div id=splash></div>
+<script src=node_modules/jquery/dist/jquery.min.js                    ></script>
+<script src=_/version.js      ></script>
+<script src=src/pre_init.js   ></script>
+<script src=src/syntax_info.js></script>
+<script src=src/init.js       ></script>
+
+</body>
+
+</html>
+`;
+
+const scripts = (html) => [...html.matchAll(/<script\b[^>]*>/g)].map((m) => m[0]);
+const csp = (html) => /<meta http-equiv="Content-Security-Policy" content="([^"]*)">/.exec(html)?.[1];
+const directive = (policy, name) => policy.split(";").map((d) => d.trim()).find((d) => d.startsWith(`${name} `));
+
+test("keeps RIDE's script policy and adds WebAssembly compilation", () => {
+  const scriptSrc = directive(csp(transformIndex(RIDE_INDEX)), "script-src");
+  for (const source of ["'self'", "'unsafe-inline'", "'wasm-unsafe-eval'"]) assert.ok(scriptSrc.includes(source), source);
+});
+
+test("allows same-origin and blob workers", () => {
+  const workerSrc = directive(csp(transformIndex(RIDE_INDEX)), "worker-src");
+  assert.ok(workerSrc.includes("'self'") && workerSrc.includes("blob:"));
+});
+
+test("has exactly one Content-Security-Policy", () => {
+  assert.equal(transformIndex(RIDE_INDEX).match(/Content-Security-Policy/g).length, 1);
+});
+
+test("registers the isolation service worker before any other script", () => {
+  assert.match(scripts(transformIndex(RIDE_INDEX))[0], /src="sw-register\.js"/);
+});
+
+test("loads the page module", () => {
+  assert.ok(scripts(transformIndex(RIDE_INDEX)).some((s) => /type="module"/.test(s) && /src="rd\/page\.mjs"/.test(s)));
+});
+
+test("holds RIDE's start-up until the page module signals that the RIDE socket is installed", () => {
+  const html = transformIndex(RIDE_INDEX);
+  const preInit = html.indexOf("src/pre_init.js");
+  const gate = html.indexOf("rideDyalogShimReady");
+  assert.ok(preInit >= 0 && gate > preInit, "the gate follows pre_init.js, which creates D.mop");
+  assert.ok(gate < html.indexOf("src/syntax_info.js"), "the gate precedes the rest of RIDE");
+  assert.match(html.slice(gate - 200, gate + 200), /D\.mop\s*=/);
+});
+
+test("adds the boot status overlay", () => {
+  assert.match(transformIndex(RIDE_INDEX), /<div id="rdboot"[^>]*>/);
+});
+
+test("gives the page a title", () => {
+  assert.match(transformIndex(RIDE_INDEX), /<title>[^<]+<\/title>/);
+});
+
+test("leaves RIDE's own scripts in place and in order", () => {
+  const html = transformIndex(RIDE_INDEX);
+  const order = ["jquery.min.js", "_/version.js", "src/pre_init.js", "src/syntax_info.js", "src/init.js"].map((s) => html.indexOf(s));
+  assert.ok(order.every((index, i) => index >= 0 && (i === 0 || index > order[i - 1])));
+});
+
+test("fails when RIDE's index.html no longer has the expected structure", () => {
+  assert.throws(() => transformIndex(RIDE_INDEX.replace("<script src=src/pre_init.js   ></script>", "")), /pre_init/);
+  assert.throws(() => transformIndex(RIDE_INDEX.replace(/<meta http-equiv[^>]*>/, "")), /Content-Security-Policy/);
+});
