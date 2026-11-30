@@ -78,7 +78,7 @@ Versions are pinned in one place each: RIDE in `ride.ref` (a dyalog/ride tag), D
 
 ## Deployment
 
-Every push to `main` runs `.github/workflows/pages.yml`: guest image, unit tests, build with snapshot, site check, browser checks (warm, cold, Pages simulation) in Chrome, then deployment. The repository's Pages source must be set to GitHub Actions.
+`.github/workflows/pages.yml` builds the guest image, runs the unit tests, builds the site with its snapshot, and runs the site check and the browser checks (warm, cold, Pages simulation) in Chrome. It does this for every pull request; for pushes to `main` it then deploys to GitHub Pages. The repository's Pages source must be set to GitHub Actions.
 
 ## Licences
 

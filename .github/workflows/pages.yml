@@ -1,10 +1,11 @@
-# Builds the site on GitHub's runners and publishes dist/ to GitHub Pages. The Dyalog package, the
-# Debian image and RIDE are downloaded during the build; none of them is committed.
+# Builds and checks the site on GitHub's runners; on main, publishes dist/ to GitHub Pages. The
+# Dyalog package, the Debian image and RIDE are downloaded during the build; none is committed.
 name: Deploy to GitHub Pages
 
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -13,8 +14,8 @@ permissions:
   id-token: write
 
 concurrency:
-  group: pages
-  cancel-in-progress: false
+  group: pages-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -40,11 +41,13 @@ jobs:
           npm run test:browser
           npm run test:browser -- --cold
           npm run test:browser -- --pages
-      - uses: actions/upload-pages-artifact@v5
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v5
         with:
           path: dist
 
   deploy:
+    if: github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-24.04
     environment:
