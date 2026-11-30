@@ -64,6 +64,10 @@ test("adds the boot status overlay", () => {
   assert.match(transformIndex(RIDE_INDEX), /<div id="rdboot"[^>]*>/);
 });
 
+test("declares the site's favicon by a relative URL, so the browser does not ask the origin root", () => {
+  assert.match(transformIndex(RIDE_INDEX), /<link rel="icon" href="favicon\.png">/);
+});
+
 test("gives the page a title", () => {
   assert.match(transformIndex(RIDE_INDEX), /<title>[^<]+<\/title>/);
 });
