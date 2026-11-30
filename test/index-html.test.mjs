@@ -60,6 +60,10 @@ test("holds RIDE's start-up until the page module signals that the RIDE socket i
   assert.match(html.slice(gate - 200, gate + 200), /D\.mop\s*=/);
 });
 
+test("adds a notice for an open page whose disk images a deployment has replaced", () => {
+  assert.match(transformIndex(RIDE_INDEX), /<div id="rdupdate"[^>]*hidden[^>]*>/);
+});
+
 test("adds the boot status overlay", () => {
   assert.match(transformIndex(RIDE_INDEX), /<div id="rdboot"[^>]*>/);
 });

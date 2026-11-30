@@ -5,19 +5,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkSite } from "../src/site-check.mjs";
 
-const REQUIRED = [
+const IMAGES = { distro: "disk/aaaa/debian.erofs", disk: "disk/bbbb/dyalog.ext4", snapshot: "disk/dyalog.snapshot.gz" };
+const FILES = [
   "index.html", ".nojekyll", "sw.js", "sw-register.js", "THIRD-PARTY-NOTICES.txt", "licences/dyalog.txt",
-  "rd/page.mjs", "rd/sdk/web.mjs", "rd/sdk/unkernel.wasm",
-  "disk/debian.erofs", "disk/dyalog.ext4", "disk/dyalog.snapshot.gz",
+  "rd/page.mjs", "rd/sdk/web.mjs", "rd/sdk/unkernel.wasm", ...Object.values(IMAGES),
 ];
 
-async function withSite(run, { omit = [], sizes = {} } = {}) {
+async function withSite(run, { omit = [], sizes = {}, manifest = IMAGES } = {}) {
   const root = await mkdtemp(join(tmpdir(), "ride-dyalog-site-"));
-  for (const path of REQUIRED.filter((p) => !omit.includes(p))) {
+  for (const path of FILES.filter((p) => !omit.includes(p))) {
     await mkdir(join(root, path, ".."), { recursive: true });
     await writeFile(join(root, path), "x");
     if (sizes[path]) await truncate(join(root, path), sizes[path]);
   }
+  if (manifest) await writeFile(join(root, "disk/manifest.json"), JSON.stringify(manifest));
   try {
     await run(root);
   } finally {
@@ -32,17 +33,31 @@ test("accepts a complete site within GitHub Pages limits", () => withSite(async 
 test("reports each missing required file", () => withSite(async (root) => {
   const problems = await checkSite(root);
   assert.equal(problems.length, 2);
-  assert.match(problems.join("\n"), /dyalog\.snapshot\.gz/);
+  assert.match(problems.join("\n"), /sw\.js/);
   assert.match(problems.join("\n"), /THIRD-PARTY-NOTICES\.txt/);
-}, { omit: ["disk/dyalog.snapshot.gz", "THIRD-PARTY-NOTICES.txt"] }));
+}, { omit: ["sw.js", "THIRD-PARTY-NOTICES.txt"] }));
+
+test("reports a missing manifest", () => withSite(async (root) => {
+  assert.match((await checkSite(root)).join("\n"), /disk\/manifest\.json/);
+}, { manifest: null }));
+
+test("reports images the manifest lists but the site lacks", () => withSite(async (root) => {
+  const problems = await checkSite(root);
+  assert.equal(problems.length, 1);
+  assert.match(problems[0], /disk\/bbbb\/dyalog\.ext4/);
+}, { omit: ["disk/bbbb/dyalog.ext4"] }));
+
+test("reports a manifest without the distro, interpreter disk and snapshot", () => withSite(async (root) => {
+  assert.match((await checkSite(root)).join("\n"), /manifest.*snapshot/);
+}, { manifest: { distro: IMAGES.distro, disk: IMAGES.disk } }));
 
 test("reports a file over GitHub's 100 MB limit", () => withSite(async (root) => {
   const problems = await checkSite(root);
   assert.equal(problems.length, 1);
   assert.match(problems[0], /debian\.erofs.*100 MB/);
-}, { sizes: { "disk/debian.erofs": 100 * 1000 * 1000 + 1 } }));
+}, { sizes: { "disk/aaaa/debian.erofs": 100 * 1000 * 1000 + 1 } }));
 
 test("reports a site over GitHub Pages' 1 GB limit", () => withSite(async (root) => {
   const problems = await checkSite(root);
   assert.ok(problems.some((p) => /1 GB/.test(p)));
-}, { sizes: Object.fromEntries(REQUIRED.map((path) => [path, 95 * 1000 * 1000])) }));
+}, { sizes: Object.fromEntries(FILES.map((path) => [path, 95 * 1000 * 1000])) }));

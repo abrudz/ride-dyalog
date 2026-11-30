@@ -4,7 +4,7 @@
 import * as sdk from "./sdk/web.mjs";
 import { createRuntime } from "./boot.mjs";
 import { readinessTracker } from "./readiness.mjs";
-import { SNAPSHOT_FILE } from "./snapshot.mjs";
+import { imagesChanged, loadManifest } from "./manifest.mjs";
 import { rideSocketClass } from "./ws-shim.mjs";
 
 const el = (id) => document.getElementById(id);
@@ -49,14 +49,30 @@ function show(status) {
 }
 
 show({ state: "loading" });
-const asset = (name) => new URL(`../disk/${name}`, import.meta.url).href;
+const site = new URL("../", import.meta.url).href;
+const assets = await loadManifest(site).catch((error) => {
+  show({ state: "failed", detail: error.message });
+  return undefined;
+});
 // ?cold skips the snapshot and boots Linux and Dyalog from scratch.
 const runtime = createRuntime({
   sdk,
-  assets: { distro: asset("debian.erofs"), disk: asset("dyalog.ext4"), snapshot: asset(SNAPSHOT_FILE) },
+  assets: assets ?? {},
   cold: new URLSearchParams(location.search).has("cold"),
   onStatus: show,
 });
+
+// A deployment that replaces the disk images removes the ones this page reads from; ask for a
+// reload instead of letting later reads fail.
+const notice = el("rdupdate");
+el("rdupdatereload").addEventListener("click", () => location.reload());
+async function checkForUpdate() {
+  if (assets && notice.hidden && await imagesChanged(site, assets)) notice.hidden = false;
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") checkForUpdate();
+});
+setInterval(checkForUpdate, 5 * 60_000);
 
 const RideSocket = rideSocketClass(() => runtime.connect());
 window.WebSocket = class extends RideSocket {
@@ -74,7 +90,7 @@ window.WebSocket = class extends RideSocket {
   }
 };
 
-if (await window.rideDyalogIsolation !== "reloading") {
+if (assets && await window.rideDyalogIsolation !== "reloading") {
   runtime.start().catch(() => {});
   window.rideDyalogShimReady();
 }

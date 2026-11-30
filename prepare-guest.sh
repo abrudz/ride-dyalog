@@ -50,6 +50,11 @@ cp -- "$work/pkg/$package_dir/LICENSE" "$assets/dyalog-LICENSE"
 chmod -R u=rwX,go=rX "$work/root"
 chmod 755 "$work/root/dyalog"
 
+# Digest of files Dyalog does not read while starting, so the warm-start snapshot does not cache
+# them. The browser check has the guest compute the same digest, which proves the page reads the
+# disk image correctly from its host.
+(cd "$work/root" && export LC_ALL=C && cat ws/*.dws SALT/spice/*.dyalog | sha256sum | cut -d' ' -f1) > "$assets/dyalog-check.sha256"
+
 # Fixed timestamps, UUID, hash seed and ownership make the image byte-reproducible for a given
 # e2fsprogs version, so a VM snapshot taken in CI matches the disk the page serves.
 size_mib=$(( $(du -sm "$work/root" | cut -f1) * 5 / 4 + 8 ))
