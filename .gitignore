@@ -40,3 +40,8 @@ target/
 .env
 .env.local
 .env.*.local
+
+# Build inputs and outputs
+/local/
+/dist/
+/.ride/
