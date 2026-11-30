@@ -1,0 +1,85 @@
+# RIDE with Dyalog APL in the browser
+
+**https://abrudz.github.io/ride-dyalog/**
+
+[RIDE](https://github.com/Dyalog/ride), Dyalog's IDE, as a static web page whose Dyalog APL interpreter runs inside the visitor's browser tab. There is no server: the page boots a small Debian Linux (aarch64) compiled to WebAssembly by [unkernel](https://github.com/pithings/unkernel), starts Dyalog 21.0 in it, and connects RIDE to it. After the files have downloaded, nothing typed into the session leaves the browser.
+
+The session, editor, tracer, language bar and user commands work as in desktop RIDE.
+
+## Using it
+
+Open the page and wait for the overlay to disappear. A first visit downloads about 31 MiB before the session is ready (RIDE, the VM, and a snapshot of the VM taken with Dyalog idle at its prompt), and the session is usable in a few seconds. More of the Linux and Dyalog disks is fetched on demand as APL uses them.
+
+`?cold` in the address skips the snapshot and boots Linux and Dyalog from scratch, which takes about 25 seconds on a fast desktop. The page also falls back to a cold boot when the snapshot cannot be used.
+
+Browsers: the VM needs WebAssembly JSPI (Chrome and Edge 137 or later, Firefox 153 or later, Safari 27 or later) and a cross-origin isolated page. The automated checks run in Chrome. On GitHub Pages a service worker provides the isolation, at the cost of one automatic reload on the first visit.
+
+## Limits
+
+- Everything lives in the tab. `)SAVE` and native files write to the VM's memory and are lost when the page reloads. RIDE's preferences are kept in the browser's local storage.
+- Input lines are limited to about 830 characters; longer lines get Dyalog's INPUT LIMIT dialog. Dyalog applies this limit when its input is a terminal, which it must be for RIDE to show input lines correctly.
+- RIDE features that need Electron are absent: floating windows, new sessions, connecting to other interpreters.
+- The VM has one CPU and 256 MiB of memory. Arithmetic-heavy code runs well below native speed.
+- No network access from APL, no GUI (`⎕WC`) and no HTML rendering.
+- `)OFF` ends the interpreter; the page then offers a restart.
+
+## How it works
+
+```
+ RIDE (unmodified, browser mode)          the page                    Linux VM (unkernel, Web Worker)
+ ──────────────────────────────           ─────────────────           ────────────────────────────────
+ new WebSocket(...) ───────────────────▶  RideSocket shim   ──vsock──▶ 127.0.0.1:4502  Dyalog RIDE server
+ one RIDE message per WebSocket message   adds/removes the             dyalog on a pty owned by `script`
+                                          RIDE length framing          /mnt = dyalog.ext4 (read-only)
+```
+
+- RIDE's browser mode talks to the interpreter through `new WebSocket(...)`, one unframed RIDE message per WebSocket message. The page replaces `window.WebSocket` with a shim (`src/ws-shim.mjs`) whose connection is a TCP connection into the VM (`vm.connect(4502)`), where Dyalog runs with `RIDE_INIT=serve:127.0.0.1:4502`. The shim adds and strips RIDE's length-prefixed framing.
+- RIDE's source is not modified. The build edits only its `index.html` (`src/index-html.mjs`): a Content-Security-Policy that permits WebAssembly, the service worker, the page module, a start-up gate that holds RIDE until the shim is installed, and the boot overlay.
+- Dyalog runs on a terminal owned by `script` inside the guest, detached from the SDK's terminal sessions (`src/guest.mjs`). Dyalog echoes input lines to RIDE only when its standard input and error are a terminal, and a snapshot restore must not reattach a terminal, which would make Dyalog redraw its screen and indent the first echoed line twice.
+- The build boots the finished site once in Node, waits until Dyalog is idle (RIDE port listening, process sleeping, no CPU time used), and saves the VM (`make-snapshot.mjs`). The page restores it, points its disk records at the URLs it is served from (`src/snapshot.mjs`), and lets RIDE connect.
+
+## Building and running locally
+
+Prerequisites: Node.js 24 or later, git, curl, `dpkg-deb`, and e2fsprogs (`mke2fs`, `debugfs`). Linux or WSL.
+
+```sh
+npm ci
+./prepare-guest.sh      # downloads Debian (unkernel release) and Dyalog 21.0 aarch64, checks hashes, builds local/dyalog.ext4
+npm run build           # clones RIDE (ride.ref) into .ride/, assembles dist/, takes the snapshot
+npm run serve           # http://127.0.0.1:8080/ with isolation headers
+```
+
+| Script | Does |
+|---|---|
+| `npm test` | Unit tests (`node:test`) |
+| `npm run smoke` | Boots the guest in Node and evaluates `1+1` over RIDE |
+| `npm run build` | `build.mjs`, then `make-snapshot.mjs` |
+| `npm run serve` | Serves `dist/` on the loopback with COOP/COEP and Range support |
+| `npm run serve:pages` | Serves `dist/` under `/ride-dyalog/` without isolation headers, as GitHub Pages does |
+| `npm run check:site` | Checks `dist/` for required files and GitHub's size limits |
+| `npm run test:browser` | Drives `dist/` in headless Chromium: ready, `1+1`, `)ED`. Add `-- --cold` or `-- --pages`. `CHROME_PATH` selects the browser |
+
+Versions are pinned in one place each: RIDE in `ride.ref` (a dyalog/ride tag), Dyalog and the Debian image in `prepare-guest.sh` (with SHA-256 hashes), and the unkernel SDK in `package.json`. The Debian image comes from the unkernel release that matches the SDK version.
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `src/page.mjs` | Page entry: boot overlay, runtime, shim installation |
+| `src/boot.mjs` | VM start: support checks, warm restore or cold boot, RIDE connections |
+| `src/guest.mjs` | Guest side: interpreter disk, launch, process tracking, idle detection, RIDE port |
+| `src/ws-shim.mjs`, `src/ride-frame.mjs` | WebSocket-compatible RIDE socket and RIDE wire framing |
+| `src/snapshot.mjs`, `src/readiness.mjs` | Snapshot loading and rebasing; when the session is usable |
+| `src/index-html.mjs`, `src/notices.mjs`, `src/site-check.mjs` | Build-time: RIDE page edits, third-party notices, site check |
+| `src/ride-session.mjs` | Minimal RIDE client for the smoke test |
+| `src/sw.js`, `src/sw-register.js` | Cross-origin isolation on hosts without header control |
+| `build.mjs`, `make-snapshot.mjs`, `serve.mjs`, `check-site.mjs`, `prepare-guest.sh` | Build, snapshot, local server, site check, guest image |
+| `.github/workflows/pages.yml` | Build, test and deploy to GitHub Pages |
+
+## Deployment
+
+`.github/workflows/pages.yml` builds the guest image, runs the unit tests, builds the site with its snapshot, and runs the site check and the browser checks (warm, cold, Pages simulation) in Chrome. It does this for every pull request; for pushes to `main` it then deploys to GitHub Pages. The repository's Pages source must be set to GitHub Actions.
+
+## Licences
+
+This repository is licensed under the MIT licence (`LICENSE`). `dist/THIRD-PARTY-NOTICES.txt` carries the licences of RIDE (MIT), the libraries RIDE loads, and the unkernel SDK (MIT and GPL-2.0 for the kernel). `dist/licences/dyalog.txt` is the licence of the Dyalog interpreter on the guest disk.
