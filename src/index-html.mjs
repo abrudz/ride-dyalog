@@ -48,7 +48,9 @@ function once(text, pattern, replace, what) {
 }
 
 export function transformIndex(html) {
-  html = once(html, /<title>[^<]*<\/title>/, () => `<title>${TITLE}</title>`, "<title>");
+  // Without an icon link the browser asks the origin root for /favicon.ico, which on a project
+  // site (user.github.io/repo/) is outside the site.
+  html = once(html, /<title>[^<]*<\/title>/, () => `<title>${TITLE}</title>\n  <link rel="icon" href="favicon.png">`, "<title>");
   html = once(html, /<meta http-equiv="Content-Security-Policy" content="[^"]*">/,
     () => `<meta http-equiv="Content-Security-Policy" content="${CSP}">
   <script src="sw-register.js"></script>
