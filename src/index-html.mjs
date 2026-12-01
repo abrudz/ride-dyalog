@@ -44,6 +44,7 @@ const OVERLAY = `<div id="rdboot" role="status" aria-live="polite">
     <progress id="rdbootprogress" hidden></progress>
     <pre id="rdbootdetail" hidden></pre>
     <button id="rdbootrestart" type="button" hidden>Restart</button>
+    <button id="rdbootclear" type="button" hidden>Clear saved files</button>
   </div>
 </div>
 <div id="rdnote" class="rdnotice" role="status" hidden></div>

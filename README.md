@@ -18,6 +18,13 @@ Browsers: the VM needs WebAssembly JSPI (Chrome and Edge 137 or later, Firefox 1
 
 Dyalog starts in `/home/user/files`, a folder the page keeps in the browser (IndexedDB). Workspaces saved with `)SAVE`, files written with `⎕NPUT`, and anything else written there are back after a reload, while the interpreter itself starts fresh as before. Deleting files there, from APL or with `⎕SH`, deletes them from the browser too.
 
+To start over:
+
+- Reload for a fresh interpreter; your saved files stay.
+- "Clear saved files" in the boot overlay (shown while the page starts, and after the interpreter has ended) deletes them after confirmation and reloads.
+- `?reset` in the address deletes them before the interpreter starts, then removes itself from the address.
+- `?transient` neither loads nor keeps files, for a session that leaves nothing behind.
+
 ## Limits
 
 - Only files in the working folder are kept; the workspace in memory is not. Save with `)SAVE` before reloading. Files written outside the folder are lost on reload. RIDE's preferences are kept in the browser's local storage.

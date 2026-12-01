@@ -39,7 +39,10 @@ async function until(page, predicate, what, arg) {
     } catch (error) {
       if (!/context was destroyed|navigation/i.test(error.message)) throw error;
     }
-    if (performance.now() > deadline) throw new Error(`Timed out waiting for ${what}`);
+    if (performance.now() > deadline) {
+      const tail = await page.evaluate(() => globalThis.D?.ide?.wins?.[0]?.me.getValue().slice(-500) ?? "").catch(() => "");
+      throw new Error(`Timed out waiting for ${what}${tail ? `; the session ends with:\n${tail}` : ""}`);
+    }
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
 }
@@ -72,6 +75,23 @@ async function run(page, line) {
   }, `"${line}" to finish`, before);
 }
 
+// Waits until the page's IndexedDB store holds these paths of the working folder.
+async function saved(page, paths) {
+  await until(page, async (wanted) => {
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open("ride-dyalog-files");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const keys = await new Promise((resolve) => {
+      const request = db.transaction("files").objectStore("files").getAllKeys();
+      request.onsuccess = () => resolve(request.result);
+    });
+    db.close();
+    return wanted.every((path) => keys.includes(path));
+  }, `${paths.join(", ")} to be saved`, paths);
+}
+
 // Must match the digest prepare-guest.sh records in local/dyalog-check.sha256.
 const DISK_CHECK = "⎕SH 'cd /mnt && cat ws/*.dws SALT/spice/*.dyalog | sha256sum'";
 const expectedDigest = (await readFile(new URL("../local/dyalog-check.sha256", import.meta.url), "utf8")).trim();
@@ -79,6 +99,8 @@ const expectedDigest = (await readFile(new URL("../local/dyalog-check.sha256", i
 try {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const page = await context.newPage();
+  // Confirmations (the clear button's) and RIDE's question before leaving a connected page.
+  page.on("dialog", (dialog) => dialog.accept());
   page.on("pageerror", (error) => problems.push(`page error: ${error.message}`));
   // The console reports failed loads without their URL; the response does not.
   page.context().on("response", (response) => {
@@ -131,7 +153,7 @@ try {
   if (!await page.evaluate(() => /persist-check\.dws ⍝ saved/.test(D.ide.wins[0].me.getValue()))) {
     throw new Error(`)SAVE did not save; the session ends with:\n${await page.evaluate(() => D.ide.wins[0].me.getValue().slice(-600))}`);
   }
-  await page.waitForTimeout(2000);
+  await saved(page, ["/persist-check.txt", "/persist-check.dws"]);
   await page.reload();
   await ready(page);
   await enter(page, "⎕NEXISTS¨'persist-check.txt' 'persist-check.dws'");
@@ -172,17 +194,15 @@ try {
     console.log(`browser-check: ?transient neither loads nor keeps files after ${elapsed()}`);
 
     // The boot overlay's button clears the saved files after confirmation, then reloads.
-    page.once("dialog", (dialog) => dialog.accept());
     await page.goto(url);
-    await page.click("#rdbootclear");
-    await page.waitForEvent("load");
+    await Promise.all([page.waitForEvent("load"), page.click("#rdbootclear")]);
     await ready(page);
     await expectLine(page, exists(["persist-check.txt", "persist-check.dws"]), /^ *0 0 *$/, "no saved files after clearing");
     console.log(`browser-check: the overlay button clears saved files after ${elapsed()}`);
 
     // ?reset clears the saved files before starting, and leaves the address without it.
     await run(page, "(⊂'old') ⎕NPUT 'reset-check.txt' 1");
-    await page.waitForTimeout(2000);
+    await saved(page, ["/reset-check.txt"]);
     await page.goto(`${url}?reset`);
     await ready(page);
     await expectLine(page, exists(["reset-check.txt"]), /^ *0 *$/, "no saved files after ?reset");
