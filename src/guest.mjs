@@ -3,6 +3,7 @@
 
 export const RIDE_PORT = 4502;
 export const MOUNT = "/mnt";
+// The user's working folder: Dyalog's current directory, a host mount the page keeps (files.mjs).
 export const FILES_MOUNT = "/home/user/files";
 const OUTPUT_KEPT = 4096;
 const EXIT_REPORT = "/tmp/dyalog.exit";
@@ -40,7 +41,9 @@ const ENVIRONMENT = {
 };
 
 export async function startInterpreter(vm, options = {}) {
-  const result = await vm.exec("setsid", ["-f", "sh", "-c", LAUNCH], { env: ENVIRONMENT, signal: AbortSignal.timeout(30_000) });
+  const result = await vm.exec("setsid", ["-f", "sh", "-c", LAUNCH], {
+    env: ENVIRONMENT, cwd: FILES_MOUNT, signal: AbortSignal.timeout(30_000),
+  });
   if (result.exitCode !== 0) throw new Error(`Starting Dyalog failed: ${result.stderr.trim()}`);
   return attachInterpreter(vm, options);
 }

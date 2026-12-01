@@ -1,8 +1,8 @@
 // Boots the guest in Node from local/ (see prepare-guest.sh), starts Dyalog, and evaluates 1+1
 // over RIDE. Exits non-zero on any failure.
-import { createKernel } from "unkernel/node";
+import { createKernel, MemoryFs } from "unkernel/node";
 import { fileURLToPath } from "node:url";
-import { connectRide, guestOptions, mountInterpreter, startInterpreter } from "../src/guest.mjs";
+import { connectRide, FILES_MOUNT, guestOptions, mountInterpreter, startInterpreter } from "../src/guest.mjs";
 import { RideSession } from "../src/ride-session.mjs";
 
 const local = (name) => fileURLToPath(new URL(`../local/${name}`, import.meta.url));
@@ -14,6 +14,7 @@ const vm = await createKernel({
   ...guestOptions, worker: false,
   distro: local("debian.erofs"),
   disks: [{ kind: "file", path: local("dyalog.ext4"), readOnly: true }],
+  mounts: { [FILES_MOUNT]: new MemoryFs() },
 });
 let session;
 try {

@@ -61,12 +61,24 @@ async function enter(page, line) {
   await page.keyboard.press("Enter");
 }
 
+// Enters a line and waits until the interpreter has finished it and shows a new prompt; a line
+// typed while it is busy can be lost.
+async function run(page, line) {
+  const before = await page.evaluate(() => D.ide.wins[0].me.getValue().length);
+  await enter(page, line);
+  await until(page, (length) => {
+    const session = D.ide.wins[0].me.getValue();
+    return session.length > length && D.ide.promptType === 1 && /\n {6}$/.test(session);
+  }, `"${line}" to finish`, before);
+}
+
 // Must match the digest prepare-guest.sh records in local/dyalog-check.sha256.
 const DISK_CHECK = "⎕SH 'cd /mnt && cat ws/*.dws SALT/spice/*.dyalog | sha256sum'";
 const expectedDigest = (await readFile(new URL("../local/dyalog-check.sha256", import.meta.url), "utf8")).trim();
 
 try {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await context.newPage();
   page.on("pageerror", (error) => problems.push(`page error: ${error.message}`));
   // The console reports failed loads without their URL; the response does not.
   page.context().on("response", (response) => {
@@ -86,6 +98,9 @@ try {
   await enter(page, ")ED rdcheck");
   await until(page, () => Object.keys(D.ide.wins).length > 1, "an editor window");
   console.log(`browser-check: editor opened after ${elapsed()}`);
+  // Dyalog refuses )SAVE while an editor is open; Escape closes it.
+  await page.keyboard.press("Escape");
+  await until(page, () => Object.keys(D.ide.wins).length === 1, "the editor to close");
 
   // GitHub Pages gives every file a new modification time, and so a new ETag, on each deployment.
   if (redeploy) {
@@ -111,9 +126,11 @@ try {
   console.log(`browser-check: interpreter disk reads correctly after ${elapsed()}`);
 
   // Files in the working folder are kept in the browser across reloads.
-  await enter(page, "(⊂'kept') ⎕NPUT 'persist-check.txt' 1");
-  await enter(page, ")SAVE persist-check");
-  await until(page, () => /persist-check\.dws saved/.test(D.ide.wins[0].me.getValue()), "the workspace to be saved");
+  await run(page, "(⊂'kept') ⎕NPUT 'persist-check.txt' 1");
+  await run(page, ")SAVE persist-check");
+  if (!await page.evaluate(() => /persist-check\.dws ⍝ saved/.test(D.ide.wins[0].me.getValue()))) {
+    throw new Error(`)SAVE did not save; the session ends with:\n${await page.evaluate(() => D.ide.wins[0].me.getValue().slice(-600))}`);
+  }
   await page.waitForTimeout(2000);
   await page.reload();
   await ready(page);
@@ -122,7 +139,7 @@ try {
   console.log(`browser-check: files kept across a reload after ${elapsed()}`);
 
   // Only one tab saves; another says it does not.
-  const second = await page.context().newPage();
+  const second = await context.newPage();
   await second.goto(url + (cold ? "?cold" : ""));
   await ready(second);
   const note = await second.evaluate(() => {
