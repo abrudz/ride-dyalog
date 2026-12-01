@@ -1,6 +1,7 @@
 // Loads the built site in headless Chromium and checks that RIDE reaches the interpreter:
-// the session evaluates 1+1, )ED opens an editor window, and files on the interpreter disk read
-// back with the digest prepare-guest.sh recorded.
+// the session evaluates 1+1, )ED opens an editor window, files on the interpreter disk read back
+// with the digest prepare-guest.sh recorded, files saved in the working folder survive a reload,
+// and a second tab does not save.
 //   node test/browser-check.mjs [--pages] [--cold]
 //     --pages  serve without isolation headers under a sub-path, as GitHub Pages does
 //     --cold   force a cold boot (?cold)
@@ -43,6 +44,16 @@ async function until(page, predicate, what, arg) {
   }
 }
 
+async function ready(page) {
+  const state = await until(page, () => {
+    const s = document.documentElement.dataset.rdState;
+    return ["ready", "failed", "unsupported", "exited"].includes(s) && s;
+  }, "the interpreter");
+  if (state !== "ready") {
+    throw new Error(`Interpreter ${state}: ${await page.evaluate(() => document.getElementById("rdboot")?.innerText)}`);
+  }
+}
+
 // insertText, not typing: RIDE's autocompletion and prefix keys act on typed characters.
 async function enter(page, line) {
   await page.evaluate(() => D.ide.wins[0].focus());
@@ -65,13 +76,7 @@ try {
     if (message.type() === "error") problems.push(`console error: ${message.text()}`);
   });
   await page.goto(url + (cold ? "?cold" : ""));
-  const state = await until(page, () => {
-    const s = document.documentElement.dataset.rdState;
-    return ["ready", "failed", "unsupported", "exited"].includes(s) && s;
-  }, "the interpreter");
-  if (state !== "ready") {
-    throw new Error(`Interpreter ${state}: ${await page.evaluate(() => document.getElementById("rdboot")?.innerText)}`);
-  }
+  await ready(page);
   console.log(`browser-check: interpreter ready after ${elapsed()}`);
 
   await enter(page, "1+1");
@@ -104,6 +109,29 @@ try {
     throw new Error(`The interpreter disk read back wrong (${result}, expected ${expectedDigest}); the session ends with:\n${tail}`);
   }
   console.log(`browser-check: interpreter disk reads correctly after ${elapsed()}`);
+
+  // Files in the working folder are kept in the browser across reloads.
+  await enter(page, "(⊂'kept') ⎕NPUT 'persist-check.txt' 1");
+  await enter(page, ")SAVE persist-check");
+  await until(page, () => /persist-check\.dws saved/.test(D.ide.wins[0].me.getValue()), "the workspace to be saved");
+  await page.waitForTimeout(2000);
+  await page.reload();
+  await ready(page);
+  await enter(page, "⎕NEXISTS¨'persist-check.txt' 'persist-check.dws'");
+  await until(page, () => /^ *1 1 *$/m.test(D.ide.wins[0].me.getValue()), "the saved files after a reload");
+  console.log(`browser-check: files kept across a reload after ${elapsed()}`);
+
+  // Only one tab saves; another says it does not.
+  const second = await page.context().newPage();
+  await second.goto(url + (cold ? "?cold" : ""));
+  await ready(second);
+  const note = await second.evaluate(() => {
+    const element = document.getElementById("rdnote");
+    return element && !element.hidden ? element.innerText : "";
+  });
+  if (!/another tab/i.test(note)) throw new Error(`A second tab did not say that it does not save files (${JSON.stringify(note)})`);
+  await second.close();
+  console.log(`browser-check: a second tab does not save files after ${elapsed()}`);
 
   const unexpected = problems.filter((p) => !KNOWN_NOISE.some((noise) => noise.test(p)));
   if (unexpected.length) throw new Error(`Unexpected errors in the page:\n${unexpected.join("\n")}`);

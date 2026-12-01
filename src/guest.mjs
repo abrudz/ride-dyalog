@@ -3,6 +3,7 @@
 
 export const RIDE_PORT = 4502;
 export const MOUNT = "/mnt";
+export const FILES_MOUNT = "/home/user/files";
 const OUTPUT_KEPT = 4096;
 const EXIT_REPORT = "/tmp/dyalog.exit";
 export const guestOptions = { cpus: 1, memoryMiB: 256 };
