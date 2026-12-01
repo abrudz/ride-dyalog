@@ -150,6 +150,46 @@ try {
   await second.close();
   console.log(`browser-check: a second tab does not save files after ${elapsed()}`);
 
+  // Ways to start over. Each reload of a cold start boots for half a minute, so only warm starts.
+  if (!cold) {
+    const exists = (names) => `⎕NEXISTS¨${names.map((n) => `(⊂'${n}')`).join(",")}`;
+    const expectLine = async (target, line, pattern, what) => {
+      await run(target, line);
+      await until(target, (source) => new RegExp(source, "m").test(D.ide.wins[0].me.getValue()), what, pattern.source);
+    };
+
+    // ?transient: saved files are not loaded, and nothing written is kept.
+    await page.goto(`${url}?transient`);
+    await ready(page);
+    const transientNote = await page.evaluate(() => (document.getElementById("rdnote").hidden ? "" : document.getElementById("rdnote").innerText));
+    if (!/not kept/i.test(transientNote)) throw new Error(`?transient did not say that files are not kept (${JSON.stringify(transientNote)})`);
+    await expectLine(page, exists(["persist-check.txt"]), /^ *0 *$/, "no saved files with ?transient");
+    await run(page, "(⊂'gone') ⎕NPUT 'transient-check.txt' 1");
+    await page.waitForTimeout(2000);
+    await page.goto(url);
+    await ready(page);
+    await expectLine(page, exists(["persist-check.txt", "transient-check.txt"]), /^ *1 0 *$/, "saved files back, the transient one not kept");
+    console.log(`browser-check: ?transient neither loads nor keeps files after ${elapsed()}`);
+
+    // The boot overlay's button clears the saved files after confirmation, then reloads.
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.goto(url);
+    await page.click("#rdbootclear");
+    await page.waitForEvent("load");
+    await ready(page);
+    await expectLine(page, exists(["persist-check.txt", "persist-check.dws"]), /^ *0 0 *$/, "no saved files after clearing");
+    console.log(`browser-check: the overlay button clears saved files after ${elapsed()}`);
+
+    // ?reset clears the saved files before starting, and leaves the address without it.
+    await run(page, "(⊂'old') ⎕NPUT 'reset-check.txt' 1");
+    await page.waitForTimeout(2000);
+    await page.goto(`${url}?reset`);
+    await ready(page);
+    await expectLine(page, exists(["reset-check.txt"]), /^ *0 *$/, "no saved files after ?reset");
+    if (/reset/.test(await page.evaluate(() => location.search))) throw new Error("?reset stayed in the address");
+    console.log(`browser-check: ?reset clears saved files after ${elapsed()}`);
+  }
+
   const unexpected = problems.filter((p) => !KNOWN_NOISE.some((noise) => noise.test(p)));
   if (unexpected.length) throw new Error(`Unexpected errors in the page:\n${unexpected.join("\n")}`);
   console.log(`browser-check: passed (${pages ? "Pages simulation" : "isolation headers"}, ${cold ? "cold" : "default"} start${redeploy ? ", redeployed" : ""})`);
