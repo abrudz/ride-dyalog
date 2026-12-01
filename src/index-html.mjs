@@ -23,15 +23,17 @@ const OVERLAY_STYLE = `<style>
     #rdboot p { margin: 0 0 0.6em; }
     #rdboot progress { width: 100%; }
     #rdboot pre { white-space: pre-wrap; max-height: 16em; overflow: auto; font-size: 12px; background: #f3f3f3; padding: 0.5em; }
-    #rdupdate { position: fixed; right: 1em; bottom: 2.5em; z-index: 100000; max-width: 26em; padding: 0.8em 1em;
+    .rdnotice { position: fixed; bottom: 2.5em; z-index: 100000; max-width: 26em; padding: 0.8em 1em;
       background: #fff8d6; color: #222; border: 1px solid #c9b458; border-radius: 6px; font: 13px/1.4 system-ui, sans-serif;
       box-shadow: 0 2px 12px rgba(0, 0, 0, 0.25); }
-    #rdupdate[hidden] { display: none; }
-    #rdupdate button { margin-top: 0.5em; }
+    .rdnotice[hidden] { display: none; }
+    .rdnotice button { margin-top: 0.5em; }
+    #rdupdate { right: 1em; }
+    #rdnote { left: 1em; }
     @media (prefers-color-scheme: dark) {
       #rdboot .rdcard { background: #2b2b2b; color: #ddd; }
       #rdboot pre { background: #1d1d1d; }
-      #rdupdate { background: #3a3520; color: #eee; border-color: #776a2c; }
+      .rdnotice { background: #3a3520; color: #eee; border-color: #776a2c; }
     }
   </style>`;
 
@@ -44,7 +46,8 @@ const OVERLAY = `<div id="rdboot" role="status" aria-live="polite">
     <button id="rdbootrestart" type="button" hidden>Restart</button>
   </div>
 </div>
-<div id="rdupdate" role="status" hidden>
+<div id="rdnote" class="rdnotice" role="status" hidden></div>
+<div id="rdupdate" class="rdnotice" role="status" hidden>
   This site has been updated. Files this page has not read yet are no longer available; reload to
   continue with the new version.<br>
   <button id="rdupdatereload" type="button">Reload</button>

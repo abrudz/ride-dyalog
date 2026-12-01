@@ -3,6 +3,8 @@
 // the #rdboot overlay and mirrored to <html data-rd-state> for tests.
 import * as sdk from "./sdk/web.mjs";
 import { createRuntime } from "./boot.mjs";
+import { openFileStore } from "./file-store-idb.mjs";
+import { loadFiles, mirrorFiles } from "./files.mjs";
 import { readinessTracker } from "./readiness.mjs";
 import { imagesChanged, loadManifest } from "./manifest.mjs";
 import { rideSocketClass } from "./ws-shim.mjs";
@@ -54,10 +56,53 @@ const assets = await loadManifest(site).catch((error) => {
   show({ state: "failed", detail: error.message });
   return undefined;
 });
+
+// The working folder (Dyalog's current directory) is kept in IndexedDB. One tab saves it: the
+// one holding the lock. A reload's new page waits briefly for the old page to release it.
+const files = new sdk.MemoryFs();
+const fileNote = el("rdnote");
+const say = (text) => {
+  fileNote.textContent = text;
+  fileNote.hidden = false;
+};
+function holdFilesLock() {
+  if (!navigator.locks) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    navigator.locks.request("ride-dyalog-files", { signal: AbortSignal.timeout(2000) }, () => {
+      resolve(true);
+      return new Promise(() => {});
+    }).catch(() => resolve(false));
+  });
+}
+async function keepFiles() {
+  let store;
+  try {
+    store = await openFileStore();
+    await loadFiles(files, store);
+  } catch (error) {
+    say(`This browser does not let the page keep files (${error.message}). Files written in this session are lost on reload.`);
+    return;
+  }
+  if (!await holdFilesLock()) {
+    say("Another tab of this site is keeping your files. Files written in this tab are lost on reload.");
+    return;
+  }
+  const mirror = mirrorFiles(files, store, {
+    onSaved: () => navigator.storage?.persist?.().catch(() => {}),
+    onError: (error) => say(`Saving your files failed (${error.message}).`),
+  });
+  addEventListener("pagehide", () => mirror.flush());
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") mirror.flush();
+  });
+}
+await keepFiles();
+
 // ?cold skips the snapshot and boots Linux and Dyalog from scratch.
 const runtime = createRuntime({
   sdk,
   assets: assets ?? {},
+  files,
   cold: new URLSearchParams(location.search).has("cold"),
   onStatus: show,
 });

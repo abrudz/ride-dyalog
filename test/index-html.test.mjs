@@ -64,6 +64,10 @@ test("adds a notice for an open page whose disk images a deployment has replaced
   assert.match(transformIndex(RIDE_INDEX), /<div id="rdupdate"[^>]*hidden[^>]*>/);
 });
 
+test("adds a hidden notice about the saved files", () => {
+  assert.match(transformIndex(RIDE_INDEX), /<div id="rdnote"[^>]*hidden[^>]*>/);
+});
+
 test("adds the boot status overlay", () => {
   assert.match(transformIndex(RIDE_INDEX), /<div id="rdboot"[^>]*>/);
 });

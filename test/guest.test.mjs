@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { attachInterpreter, connectRide, mountInterpreter, RIDE_PORT, startInterpreter, waitUntilIdle } from "../src/guest.mjs";
+import { attachInterpreter, connectRide, FILES_MOUNT, mountInterpreter, RIDE_PORT, startInterpreter, waitUntilIdle } from "../src/guest.mjs";
 
 function refused() {
   return Object.assign(new Error("connection refused"), { code: "ECONNREFUSED" });
@@ -65,6 +65,13 @@ test("runs Dyalog on a terminal of its own, outside the SDK's terminal sessions"
   const { args } = launch(vm);
   assert.equal(args[0], "-f");
   assert.match(args.join(" "), /script\b.*\/mnt\/dyalog/);
+});
+
+test("starts Dyalog in the user's files folder", async () => {
+  const vm = fakeVm();
+  await startInterpreter(vm);
+  assert.equal(FILES_MOUNT, "/home/user/files");
+  assert.equal(launch(vm).options.cwd, FILES_MOUNT);
 });
 
 test("sets the session options desktop RIDE uses when it starts an interpreter", async () => {

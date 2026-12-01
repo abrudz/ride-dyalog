@@ -3,12 +3,12 @@
 // its own URLs), waits until Dyalog is idle at its prompt and saves the VM to
 // dist/disk/dyalog.snapshot.gz. No RIDE client connects first, so the page's RIDE is the
 // interpreter's first client.
-import { createKernel, encodeSnapshot } from "unkernel/node";
+import { createKernel, encodeSnapshot, MemoryFs } from "unkernel/node";
 import { writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { serve } from "./serve.mjs";
-import { guestOptions, mountInterpreter, startInterpreter, waitUntilIdle } from "./src/guest.mjs";
+import { FILES_MOUNT, guestOptions, mountInterpreter, startInterpreter, waitUntilIdle } from "./src/guest.mjs";
 import { readManifest, writeManifest } from "./src/disk-publish.mjs";
 import { SNAPSHOT_FILE } from "./src/snapshot.mjs";
 
@@ -23,6 +23,8 @@ try {
     ...guestOptions, worker: false,
     distro: url + images.distro,
     disks: [{ kind: "http", url: url + images.disk, readOnly: true, prefetch: false }],
+    // The page mounts the user's saved files here; the snapshot records an empty folder.
+    mounts: { [FILES_MOUNT]: new MemoryFs() },
   });
   await mountInterpreter(vm);
   const interpreter = await startInterpreter(vm);

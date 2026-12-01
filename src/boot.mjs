@@ -5,20 +5,23 @@
 // With assets.snapshot, the VM is restored from a snapshot taken with Dyalog idle at its prompt
 // (warm start); anything wrong with the snapshot falls back to a boot (cold start).
 import * as defaultGuest from "./guest.mjs";
+import { FILES_MOUNT } from "./guest.mjs";
 import { loadSnapshot as defaultLoadSnapshot } from "./snapshot.mjs";
 
 export function createRuntime({
-  sdk, assets, guest = defaultGuest, isolated = globalThis.crossOriginIsolated, cold = false,
+  sdk, assets, files, guest = defaultGuest, isolated = globalThis.crossOriginIsolated, cold = false,
   loadSnapshot = defaultLoadSnapshot, onStatus = () => {},
 }) {
   let started;
 
-  // Restore requires the same disks as when the snapshot was taken.
+  // Restore requires the same disks as when the snapshot was taken, and a file system for each
+  // mount path it had; the working folder is the page's (`files`).
   const createVm = (extra) => sdk.createKernel({
     ...guest.guestOptions,
     worker: true,
     distro: assets.distro,
     disks: [{ kind: "http", url: assets.disk, readOnly: true, prefetch: false }],
+    mounts: { [FILES_MOUNT]: files },
     ...extra,
   });
 

@@ -1,6 +1,7 @@
 // Loads the built site in headless Chromium and checks that RIDE reaches the interpreter:
-// the session evaluates 1+1, )ED opens an editor window, and files on the interpreter disk read
-// back with the digest prepare-guest.sh recorded.
+// the session evaluates 1+1, )ED opens an editor window, files on the interpreter disk read back
+// with the digest prepare-guest.sh recorded, files saved in the working folder survive a reload,
+// and a second tab does not save.
 //   node test/browser-check.mjs [--pages] [--cold]
 //     --pages  serve without isolation headers under a sub-path, as GitHub Pages does
 //     --cold   force a cold boot (?cold)
@@ -43,6 +44,16 @@ async function until(page, predicate, what, arg) {
   }
 }
 
+async function ready(page) {
+  const state = await until(page, () => {
+    const s = document.documentElement.dataset.rdState;
+    return ["ready", "failed", "unsupported", "exited"].includes(s) && s;
+  }, "the interpreter");
+  if (state !== "ready") {
+    throw new Error(`Interpreter ${state}: ${await page.evaluate(() => document.getElementById("rdboot")?.innerText)}`);
+  }
+}
+
 // insertText, not typing: RIDE's autocompletion and prefix keys act on typed characters.
 async function enter(page, line) {
   await page.evaluate(() => D.ide.wins[0].focus());
@@ -50,12 +61,24 @@ async function enter(page, line) {
   await page.keyboard.press("Enter");
 }
 
+// Enters a line and waits until the interpreter has finished it and shows a new prompt; a line
+// typed while it is busy can be lost.
+async function run(page, line) {
+  const before = await page.evaluate(() => D.ide.wins[0].me.getValue().length);
+  await enter(page, line);
+  await until(page, (length) => {
+    const session = D.ide.wins[0].me.getValue();
+    return session.length > length && D.ide.promptType === 1 && /\n {6}$/.test(session);
+  }, `"${line}" to finish`, before);
+}
+
 // Must match the digest prepare-guest.sh records in local/dyalog-check.sha256.
 const DISK_CHECK = "⎕SH 'cd /mnt && cat ws/*.dws SALT/spice/*.dyalog | sha256sum'";
 const expectedDigest = (await readFile(new URL("../local/dyalog-check.sha256", import.meta.url), "utf8")).trim();
 
 try {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await context.newPage();
   page.on("pageerror", (error) => problems.push(`page error: ${error.message}`));
   // The console reports failed loads without their URL; the response does not.
   page.context().on("response", (response) => {
@@ -65,13 +88,7 @@ try {
     if (message.type() === "error") problems.push(`console error: ${message.text()}`);
   });
   await page.goto(url + (cold ? "?cold" : ""));
-  const state = await until(page, () => {
-    const s = document.documentElement.dataset.rdState;
-    return ["ready", "failed", "unsupported", "exited"].includes(s) && s;
-  }, "the interpreter");
-  if (state !== "ready") {
-    throw new Error(`Interpreter ${state}: ${await page.evaluate(() => document.getElementById("rdboot")?.innerText)}`);
-  }
+  await ready(page);
   console.log(`browser-check: interpreter ready after ${elapsed()}`);
 
   await enter(page, "1+1");
@@ -81,6 +98,9 @@ try {
   await enter(page, ")ED rdcheck");
   await until(page, () => Object.keys(D.ide.wins).length > 1, "an editor window");
   console.log(`browser-check: editor opened after ${elapsed()}`);
+  // Dyalog refuses )SAVE while an editor is open; Escape closes it.
+  await page.keyboard.press("Escape");
+  await until(page, () => Object.keys(D.ide.wins).length === 1, "the editor to close");
 
   // GitHub Pages gives every file a new modification time, and so a new ETag, on each deployment.
   if (redeploy) {
@@ -104,6 +124,31 @@ try {
     throw new Error(`The interpreter disk read back wrong (${result}, expected ${expectedDigest}); the session ends with:\n${tail}`);
   }
   console.log(`browser-check: interpreter disk reads correctly after ${elapsed()}`);
+
+  // Files in the working folder are kept in the browser across reloads.
+  await run(page, "(⊂'kept') ⎕NPUT 'persist-check.txt' 1");
+  await run(page, ")SAVE persist-check");
+  if (!await page.evaluate(() => /persist-check\.dws ⍝ saved/.test(D.ide.wins[0].me.getValue()))) {
+    throw new Error(`)SAVE did not save; the session ends with:\n${await page.evaluate(() => D.ide.wins[0].me.getValue().slice(-600))}`);
+  }
+  await page.waitForTimeout(2000);
+  await page.reload();
+  await ready(page);
+  await enter(page, "⎕NEXISTS¨'persist-check.txt' 'persist-check.dws'");
+  await until(page, () => /^ *1 1 *$/m.test(D.ide.wins[0].me.getValue()), "the saved files after a reload");
+  console.log(`browser-check: files kept across a reload after ${elapsed()}`);
+
+  // Only one tab saves; another says it does not.
+  const second = await context.newPage();
+  await second.goto(url + (cold ? "?cold" : ""));
+  await ready(second);
+  const note = await second.evaluate(() => {
+    const element = document.getElementById("rdnote");
+    return element && !element.hidden ? element.innerText : "";
+  });
+  if (!/another tab/i.test(note)) throw new Error(`A second tab did not say that it does not save files (${JSON.stringify(note)})`);
+  await second.close();
+  console.log(`browser-check: a second tab does not save files after ${elapsed()}`);
 
   const unexpected = problems.filter((p) => !KNOWN_NOISE.some((noise) => noise.test(p)));
   if (unexpected.length) throw new Error(`Unexpected errors in the page:\n${unexpected.join("\n")}`);

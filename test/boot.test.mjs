@@ -191,3 +191,19 @@ test("boots without fetching the snapshot when asked for a cold start", async ()
   assert.equal(loads.length, 0);
   assert.deepEqual(f.log, ["checkSupport", "createKernel", "mount", "start"]);
 });
+
+test("mounts the page's files folder in the VM on a cold boot", async () => {
+  const f = fakes();
+  const files = { name: "files" };
+  const { r } = runtime(f, { files });
+  await r.start();
+  assert.equal(f.sdk.options.mounts["/home/user/files"], files);
+});
+
+test("mounts the page's files folder in the VM on a restore", async () => {
+  const f = fakes();
+  const files = { name: "files" };
+  const { r } = warmRuntime(f, { files });
+  await r.start();
+  assert.equal(f.sdk.restoreOptions.mounts["/home/user/files"], files);
+});
