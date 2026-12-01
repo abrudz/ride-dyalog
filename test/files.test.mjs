@@ -165,3 +165,25 @@ test("reports the first save once", async () => {
   await mirror.flush();
   assert.equal(saved, 1);
 });
+
+test("reports how many files it loaded", async () => {
+  const fs = new MemoryFs();
+  const loaded = await loadFiles(fs, memoryStore([
+    { path: "/ws", kind: "dir", mode: 0o755 },
+    { path: "/ws/a.dws", kind: "file", mode: 0o644, data: bytes("a") },
+    { path: "/b.txt", kind: "file", mode: 0o644, data: bytes("b") },
+  ]));
+  assert.equal(loaded, 2);
+});
+
+test("saves nothing once stopped, including changes made before", async () => {
+  const fs = new MemoryFs();
+  const store = memoryStore();
+  const mirror = mirrorFiles(fs, store, { quietMs: 1 });
+  writeAsGuest(fs, "/a.txt", "a");
+  mirror.stop();
+  await mirror.flush();
+  writeAsGuest(fs, "/b.txt", "b");
+  await tick(20);
+  assert.deepEqual(store.applied, []);
+});

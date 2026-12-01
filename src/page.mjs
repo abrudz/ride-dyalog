@@ -5,6 +5,7 @@ import * as sdk from "./sdk/web.mjs";
 import { createRuntime } from "./boot.mjs";
 import { openFileStore } from "./file-store-idb.mjs";
 import { loadFiles, mirrorFiles } from "./files.mjs";
+import { filesMode, withoutReset } from "./files-mode.mjs";
 import { readinessTracker } from "./readiness.mjs";
 import { imagesChanged, loadManifest } from "./manifest.mjs";
 import { rideSocketClass } from "./ws-shim.mjs";
@@ -15,7 +16,12 @@ const message = el("rdbootmsg");
 const progress = el("rdbootprogress");
 const detail = el("rdbootdetail");
 const restart = el("rdbootrestart");
-restart.addEventListener("click", () => location.reload());
+// RIDE asks before the page is left while it is connected; these reloads are the user's choice.
+function reload() {
+  window.onbeforeunload = null;
+  location.reload();
+}
+restart.addEventListener("click", reload);
 
 const MESSAGES = {
   loading: "Loading.",
@@ -28,6 +34,7 @@ const MESSAGES = {
   failed: "The interpreter could not be started.",
   closed: "The connection to the interpreter has closed.",
 };
+let refreshClear = () => {};
 const FINAL = new Set(["unsupported", "exited", "failed", "closed"]);
 const mib = (bytes) => `${(bytes / 2 ** 20).toFixed(1)} MiB`;
 let state;
@@ -48,6 +55,8 @@ function show(status) {
   detail.hidden = !status.detail;
   detail.textContent = status.detail ?? "";
   restart.hidden = !FINAL.has(state) || state === "unsupported";
+  // The overlay is back after the interpreter ended: the saved files may have changed since.
+  if (FINAL.has(state)) refreshClear();
 }
 
 show({ state: "loading" });
@@ -74,20 +83,59 @@ function holdFilesLock() {
     }).catch(() => resolve(false));
   });
 }
+// ?transient neither loads nor keeps files; ?reset clears them first. The boot overlay offers to
+// clear them, with their number.
+const mode = filesMode(location.search);
+const clearButton = el("rdbootclear");
+let clearFiles;
+let countFiles;
+function offerClear(count) {
+  clearButton.dataset.count = String(count);
+  clearButton.textContent = `Clear saved files (${count})`;
+  clearButton.hidden = !count;
+}
+clearButton.addEventListener("click", async () => {
+  const count = Number(clearButton.dataset.count);
+  if (!confirm(`Delete the ${count} file${count === 1 ? "" : "s"} this site keeps in your browser? This cannot be undone.`)) return;
+  await clearFiles();
+  reload();
+});
+refreshClear = async () => {
+  if (countFiles) offerClear(await countFiles());
+};
+
 async function keepFiles() {
+  if (mode.transient) {
+    say("This page does not keep files (?transient): saved files are not loaded, and files written here are not kept.");
+    return;
+  }
   let store;
+  let mirror;
   try {
     store = await openFileStore();
-    await loadFiles(files, store);
+    if (mode.reset) {
+      await store.clear();
+      history.replaceState(history.state, "", withoutReset(location.href));
+    }
+    offerClear(await loadFiles(files, store));
   } catch (error) {
     say(`This browser does not let the page keep files (${error.message}). Files written in this session are lost on reload.`);
     return;
   }
+  // Stopping first keeps a pending save from writing files back after the clear.
+  clearFiles = async () => {
+    mirror?.stop();
+    await store.clear();
+  };
+  countFiles = async () => {
+    await mirror?.flush();
+    return (await store.getAll()).filter((record) => record.kind === "file").length;
+  };
   if (!await holdFilesLock()) {
     say("Another tab of this site is keeping your files. Files written in this tab are lost on reload.");
     return;
   }
-  const mirror = mirrorFiles(files, store, {
+  mirror = mirrorFiles(files, store, {
     onSaved: () => navigator.storage?.persist?.().catch(() => {}),
     onError: (error) => say(`Saving your files failed (${error.message}).`),
   });
@@ -110,7 +158,7 @@ const runtime = createRuntime({
 // A deployment that replaces the disk images removes the ones this page reads from; ask for a
 // reload instead of letting later reads fail.
 const notice = el("rdupdate");
-el("rdupdatereload").addEventListener("click", () => location.reload());
+el("rdupdatereload").addEventListener("click", reload);
 async function checkForUpdate() {
   if (assets && notice.hidden && await imagesChanged(site, assets)) notice.hidden = false;
 }

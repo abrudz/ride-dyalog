@@ -11,6 +11,7 @@
 const depth = (path) => path.split("/").length;
 const child = (dir, name) => (dir === "/" ? `/${name}` : `${dir}/${name}`);
 
+// Returns the number of files loaded.
 export async function loadFiles(fs, store) {
   const records = (await store.getAll()).sort((a, b) => depth(a.path) - depth(b.path) || (a.path < b.path ? -1 : 1));
   for (const record of records) {
@@ -18,6 +19,7 @@ export async function loadFiles(fs, store) {
     else if (record.kind === "file") fs.writeFile(record.path, record.data, { mode: record.mode });
     else if (record.kind === "symlink") fs.writeLink(record.path, record.target);
   }
+  return records.filter((record) => record.kind === "file").length;
 }
 
 // Saves the guest's changes once they stop for `quietMs`, and at most `maxMs` after the first
@@ -31,6 +33,7 @@ export function mirrorFiles(fs, store, { quietMs = 500, maxMs = 5000, onSaved = 
   let deadline;
   let saving = Promise.resolve();
   let saved = false;
+  let stopped = false;
 
   const unsubscribe = fs.onChange((change) => {
     dirty.set(change.path, dirty.get(change.path) ?? false);
@@ -79,16 +82,19 @@ export function mirrorFiles(fs, store, { quietMs = 500, maxMs = 5000, onSaved = 
     quiet = deadline = undefined;
     const changes = new Map(dirty);
     dirty.clear();
-    saving = saving.then(() => save(changes));
+    saving = saving.then(() => (stopped ? undefined : save(changes)));
     return saving;
   }
 
+  // Unsaved changes are dropped: stopping comes before clearing the store.
   return {
     flush,
     stop() {
+      stopped = true;
       unsubscribe();
       clearTimeout(quiet);
       clearTimeout(deadline);
+      dirty.clear();
     },
   };
 }

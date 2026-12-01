@@ -68,6 +68,12 @@ test("adds a hidden notice about the saved files", () => {
   assert.match(transformIndex(RIDE_INDEX), /<div id="rdnote"[^>]*hidden[^>]*>/);
 });
 
+test("adds a hidden button to clear the saved files to the boot overlay", () => {
+  const html = transformIndex(RIDE_INDEX);
+  const overlay = html.slice(html.indexOf('<div id="rdboot"'), html.indexOf('<div id="rdnote"'));
+  assert.match(overlay, /<button id="rdbootclear"[^>]*hidden[^>]*>/);
+});
+
 test("adds the boot status overlay", () => {
   assert.match(transformIndex(RIDE_INDEX), /<div id="rdboot"[^>]*>/);
 });
