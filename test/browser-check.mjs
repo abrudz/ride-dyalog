@@ -143,9 +143,9 @@ async function saved(page, paths) {
   }, `${paths.join(", ")} to be saved`, paths);
 }
 
-// While the Files panel is open it spans from below the menu bar to the bottom of the window, and
-// RIDE's language bar, IDE area and status bar are laid out to its right; the menu bar keeps the
-// full width. Closed, RIDE has the full width again.
+// While the Files panel is open it spans the window's height at the left, and RIDE's menu bar,
+// language bar, IDE area and status bar are laid out to its right. Closed, RIDE has the full width
+// again.
 async function besidePanel(page, open) {
   const layout = await page.evaluate(() => {
     const box = (selector) => {
@@ -158,16 +158,16 @@ async function besidePanel(page, open) {
     };
   });
   const near = (a, b) => Math.abs(a - b) <= 1;
-  const { panel, menu } = layout;
+  const { panel } = layout;
   const faults = [];
-  if (!menu || !near(menu.left, 0) || !near(menu.width, layout.width)) faults.push(`menu bar ${JSON.stringify(menu)}`);
-  if (open && (!panel || !near(panel.left, 0) || !near(panel.top, menu?.bottom) || !near(panel.bottom, layout.height))) {
+  if (open && (!panel || !near(panel.left, 0) || !near(panel.top, 0) || !near(panel.bottom, layout.height))) {
     faults.push(`panel ${JSON.stringify(panel)}`);
   }
   if (!open && panel) faults.push(`panel ${JSON.stringify(panel)} still shown`);
   const left = open ? panel?.right : 0;
-  for (const name of ["ide", "lb", "sb"]) {
-    if (!layout[name] || !near(layout[name].left, left)) faults.push(`${name} ${JSON.stringify(layout[name])}`);
+  for (const name of ["menu", "ide", "lb", "sb"]) {
+    const box = layout[name];
+    if (!box || !near(box.left, left) || !near(box.right, layout.width)) faults.push(`${name} ${JSON.stringify(box)}`);
   }
   if (faults.length) {
     throw new Error(`RIDE was not laid out ${open ? "beside the open" : "without the closed"} Files panel: ${faults.join("; ")}`);

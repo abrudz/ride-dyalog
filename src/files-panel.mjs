@@ -1,9 +1,9 @@
 // The Files panel: the working folder as a tree, uploads (files, a folder, a zip to extract,
-// files or folders dropped on the panel) and downloads (a file, a directory or everything as a
-// zip). It docks on the left; RIDE's IDE area moves to its right while it is open.
+// files or folders dropped on the panel), imports from a link, and downloads (a file, a directory
+// or everything as a zip). It spans the window's height at the left; while it is open the page
+// has the class rd-files-open, which lays out RIDE to its right (index-html.mjs).
 import { extractZip, listTree, removePath, writeFiles, zipPath } from "./folder-ops.mjs";
 
-const WIDTH = 280;
 // The folder is held in memory as well as in IndexedDB.
 const LARGE = 200 * 1024 * 1024;
 
@@ -49,25 +49,13 @@ async function droppedFiles(transfer) {
   return files;
 }
 
-export function createFilesPanel({ fs, changed, onError = (error) => alert(error.message) }) {
+// importUrl(link) brings a link's file into the folder and reports how it went; it resolves to
+// whether the import succeeded.
+export function createFilesPanel({ fs, changed, importUrl, onError = (error) => alert(error.message) }) {
   const el = (id) => document.getElementById(id);
   const panel = el("rdfiles");
   const tree = el("rdfilestree");
   let open = false;
-
-  // The panel spans the IDE area's height; RIDE positions that area below its menu and language bar.
-  function place() {
-    const ide = el("ide");
-    if (!ide) return;
-    ide.style.left = open ? `${WIDTH}px` : "";
-    if (!open) return;
-    const box = ide.getBoundingClientRect();
-    panel.style.top = `${box.top}px`;
-    panel.style.height = `${box.height}px`;
-    panel.style.width = `${WIDTH}px`;
-  }
-  addEventListener("resize", place);
-  new ResizeObserver(place).observe(document.body);
 
   function render() {
     if (!open) return;
@@ -142,6 +130,33 @@ export function createFilesPanel({ fs, changed, onError = (error) => alert(error
     render();
   }));
   el("rdfilesdownloadall").addEventListener("click", guarded(() => download(zipPath(fs, "/"), "files.zip", "application/zip")));
+
+  // A failed import leaves the link in place to correct or retry.
+  const importForm = el("rdfilesimportform");
+  const link = el("rdfilesurl");
+  const importButton = importForm.querySelector("button");
+  el("rdfilesimport").addEventListener("click", () => {
+    importForm.hidden = !importForm.hidden;
+    if (!importForm.hidden) link.focus();
+  });
+  link.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") importForm.hidden = true;
+  });
+  importForm.addEventListener("submit", guarded(async (event) => {
+    event.preventDefault();
+    importButton.disabled = true;
+    importButton.textContent = "Importing";
+    try {
+      if (await importUrl(link.value)) {
+        importForm.hidden = true;
+        link.value = "";
+      }
+    } finally {
+      importButton.disabled = false;
+      importButton.textContent = "Import";
+      render();
+    }
+  }));
   el("rdfilesclose").addEventListener("click", () => toggle(false));
 
   panel.addEventListener("dragover", (event) => {
@@ -158,7 +173,7 @@ export function createFilesPanel({ fs, changed, onError = (error) => alert(error
   function toggle(show = !open) {
     open = show;
     panel.hidden = !open;
-    place();
+    document.documentElement.classList.toggle("rd-files-open", open);
     render();
     // RIDE lays its windows out again on resize.
     dispatchEvent(new Event("resize"));

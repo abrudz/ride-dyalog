@@ -153,14 +153,24 @@ async function keepFiles() {
 }
 await keepFiles();
 
-// ?import=<url> brings the file at a link into the folder, once: the address then loses it.
-if (mode.import) {
+// Brings the file at a link into the folder and says how it went. fetch rejects with a TypeError
+// when the request gets no response, which includes a server that does not allow cross-origin
+// requests.
+async function importLink(link, { failureSeconds } = {}) {
   try {
-    const { files: count } = await importFromUrl(mode.import, files, (paths) => hostChanged(paths));
-    say(`Imported ${count} file${count === 1 ? "" : "s"} from ${new URL(mode.import).host}.`, 8);
+    const { files: count } = await importFromUrl(link, files, (paths) => hostChanged(paths));
+    say(`Imported ${count} file${count === 1 ? "" : "s"} from ${new URL(link).host}.`, 8);
+    return true;
   } catch (error) {
-    say(`Importing ${mode.import} failed (${error.message}).`);
+    const reason = error instanceof TypeError ? "the site cannot be reached or does not allow cross-origin requests" : error.message;
+    say(`Importing ${link} failed (${reason}).`, failureSeconds);
+    return false;
   }
+}
+
+// ?import=<url> imports a link once: the address then loses it.
+if (mode.import) {
+  await importLink(mode.import);
   history.replaceState(history.state, "", withoutParameters(location.href, ["import"]));
 }
 
@@ -215,7 +225,12 @@ window.WebSocket = class extends RideSocket {
 };
 
 // "Files", first in RIDE's menu bar, opens the Files panel.
-const filesPanel = createFilesPanel({ fs: files, changed: (paths) => hostChanged(paths) });
+// A failed import from the panel is reported for a while only: the link stays in the panel.
+const filesPanel = createFilesPanel({
+  fs: files,
+  changed: (paths) => hostChanged(paths),
+  importUrl: (link) => importLink(link, { failureSeconds: 15 }),
+});
 addFilesMenu(D, () => filesPanel.toggle());
 // Folders on the user's disk, where the browser supports it. rideDyalogMountLocal mounts a
 // directory handle obtained otherwise (the browser check uses a private-file-system folder).
