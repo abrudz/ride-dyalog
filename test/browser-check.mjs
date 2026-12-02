@@ -8,9 +8,9 @@
 //     --redeploy  once the interpreter is ready, give every file a new modification time (and so a
 //                 new ETag), as a GitHub Pages deployment does, before reading the interpreter disk
 // CHROME_PATH selects the browser binary; otherwise Playwright's installed Chromium is used.
-import { readdir, readFile, utimes } from "node:fs/promises";
+import { readdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { unzipSync } from "fflate";
+import { unzipSync, zipSync } from "fflate";
 import { chromium } from "playwright-core";
 import { serve } from "../serve.mjs";
 import { wispServer } from "./wisp-server.mjs";
@@ -348,6 +348,19 @@ try {
       await expectLine(page, "+/lcvar", /^15$/, "the workspace loaded back from the local folder");
       console.log(`browser-check: a local folder is read and written from APL after ${elapsed()}`);
     }
+
+    // ?import= puts a linked zip's files in the folder, then leaves the address.
+    const importZip = fileURLToPath(new URL("../dist/import-check.zip", import.meta.url));
+    await writeFile(importZip, zipSync({ "imported/hello.txt": new TextEncoder().encode("imported") }));
+    try {
+      await page.goto(`${url}?import=${encodeURIComponent(`${url}import-check.zip`)}`);
+      await ready(page);
+      await eventually(page, "⊃⎕NGET 'imported/hello.txt'", /^imported$/, "the imported file in APL");
+      if (/import/.test(await page.evaluate(() => location.search))) throw new Error("?import= stayed in the address");
+    } finally {
+      await rm(importZip, { force: true });
+    }
+    console.log(`browser-check: ?import= brings a linked zip's files in after ${elapsed()}`);
   }
 
   const unexpected = problems.filter((p) => !KNOWN_NOISE.some((noise) => noise.test(p)));

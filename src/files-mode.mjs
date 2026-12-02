@@ -13,3 +13,7 @@ export function withoutReset(href) {
   url.search = kept.length ? `?${kept.join("&")}` : "";
   return url.href;
 }
+
+export function withoutParameters(href, names) {
+  throw new Error("not implemented");
+}
