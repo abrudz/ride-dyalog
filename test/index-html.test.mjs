@@ -80,6 +80,18 @@ test("adds a line for the network proxy to the boot overlay", () => {
   assert.match(overlay, /id="rdbootnet"/);
 });
 
+test("maps the zip library to the site's copy before the page module", () => {
+  const html = transformIndex(RIDE_INDEX);
+  const map = /<script type="importmap">([^<]*)<\/script>/.exec(html);
+  assert.ok(map, "an import map");
+  assert.equal(JSON.parse(map[1]).imports.fflate, "./rd/vendor/fflate.mjs");
+  assert.ok(map.index < html.indexOf('src="rd/page.mjs"'));
+});
+
+test("adds a hidden Files panel", () => {
+  assert.match(transformIndex(RIDE_INDEX), /<div id="rdfiles"[^>]*hidden[^>]*>/);
+});
+
 test("adds the boot status overlay", () => {
   assert.match(transformIndex(RIDE_INDEX), /<div id="rdboot"[^>]*>/);
 });

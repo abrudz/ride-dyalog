@@ -10,6 +10,7 @@
 // CHROME_PATH selects the browser binary; otherwise Playwright's installed Chromium is used.
 import { readdir, readFile, utimes } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { unzipSync } from "fflate";
 import { chromium } from "playwright-core";
 import { serve } from "../serve.mjs";
 import { wispServer } from "./wisp-server.mjs";
@@ -262,6 +263,44 @@ try {
     await expectLine(page, exists(["reset-check.txt"]), /^ *0 *$/, "no saved files after ?reset");
     if (/reset/.test(await page.evaluate(() => location.search))) throw new Error("?reset stayed in the address");
     console.log(`browser-check: ?reset clears saved files after ${elapsed()}`);
+
+    // The Files panel, opened from RIDE's menu bar.
+    await page.locator(".menu > a", { hasText: "Files" }).click();
+    await page.locator("#rdfiles").waitFor({ state: "visible" });
+    const shifted = await page.evaluate(() => document.getElementById("ide").getBoundingClientRect().left);
+    const panelWidth = await page.evaluate(() => document.getElementById("rdfiles").getBoundingClientRect().width);
+    if (shifted < panelWidth) throw new Error(`RIDE was not laid out beside the panel (left ${shifted}, panel ${panelWidth})`);
+
+    await page.setInputFiles("#rdfilesupload", { name: "uploaded.txt", mimeType: "text/plain", buffer: Buffer.from("from the page") });
+    await expectLine(page, "⊃⎕NGET 'uploaded.txt'", /^from the page$/, "the uploaded file in APL");
+
+    await run(page, "(⊂'from apl') ⎕NPUT 'out.txt' 1");
+    const row = page.locator('[data-path="/out.txt"]');
+    await row.waitFor();
+    const [single] = await Promise.all([page.waitForEvent("download"), row.locator(".rd-download").click()]);
+    const downloaded = await readFile(await single.path(), "utf8");
+    if (downloaded.trim() !== "from apl") throw new Error(`out.txt downloaded as ${JSON.stringify(downloaded)}`);
+
+    const [all] = await Promise.all([page.waitForEvent("download"), page.click("#rdfilesdownloadall")]);
+    const archive = await readFile(await all.path());
+    const names = Object.keys(unzipSync(archive));
+    if (!names.includes("uploaded.txt") || !names.includes("out.txt")) throw new Error(`The folder downloaded as a zip of ${JSON.stringify(names)}`);
+
+    await row.locator(".rd-delete").click();
+    await row.waitFor({ state: "detached" });
+    await expectLine(page, exists(["out.txt"]), /^ *0 *$/, "out.txt deleted from the panel");
+
+    await page.setInputFiles("#rdfileszip", { name: "folder.zip", mimeType: "application/zip", buffer: archive });
+    await expectLine(page, exists(["out.txt", "uploaded.txt"]), /^ *1 1 *$/, "the folder restored from its zip");
+
+    const dropped = await page.evaluateHandle(() => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File(["dropped"], "dropped.txt"));
+      return transfer;
+    });
+    await page.dispatchEvent("#rdfiles", "drop", { dataTransfer: dropped });
+    await expectLine(page, "⊃⎕NGET 'dropped.txt'", /^dropped$/, "the dropped file in APL");
+    console.log(`browser-check: the Files panel moves files in and out after ${elapsed()}`);
   }
 
   const unexpected = problems.filter((p) => !KNOWN_NOISE.some((noise) => noise.test(p)));

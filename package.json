@@ -16,6 +16,7 @@
     "check:site": "node check-site.mjs"
   },
   "dependencies": {
+    "fflate": "0.8.2",
     "unkernel": "0.3.0-261130-3ef745b"
   },
   "devDependencies": {
