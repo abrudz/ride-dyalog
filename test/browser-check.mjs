@@ -58,9 +58,20 @@ async function ready(page) {
 }
 
 // insertText, not typing: RIDE's autocompletion and prefix keys act on typed characters.
+// RIDE can still be applying the previous output when a line is typed, and the text is then
+// lost; the line is typed again until the session shows it, before Enter.
 async function enter(page, line) {
-  await page.evaluate(() => D.ide.wins[0].focus());
-  await page.keyboard.insertText(line);
+  const typed = (text) => D.ide.wins[0].me.getValue().trimEnd().endsWith(text);
+  for (let attempt = 0; ; attempt++) {
+    await page.evaluate(() => D.ide.wins[0].focus());
+    await page.keyboard.insertText(line);
+    try {
+      await page.waitForFunction(typed, line, { timeout: 1000 });
+      break;
+    } catch (error) {
+      if (attempt === 2) throw new Error(`"${line}" did not appear in the session`);
+    }
+  }
   await page.keyboard.press("Enter");
 }
 
