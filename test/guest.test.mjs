@@ -53,7 +53,7 @@ test("starts Dyalog serving RIDE on the guest loopback", async () => {
   const vm = fakeVm();
   await startInterpreter(vm);
   const { args, options } = launch(vm);
-  assert.match(args.join(" "), /\/mnt\/dyalog/);
+  assert.match(args.join(" "), /\/mnt\/mapl/);
   assert.equal(options.env.RIDE_INIT, `serve:127.0.0.1:${RIDE_PORT}`);
   assert.equal(options.env.DYALOG, "/mnt");
   assert.equal(options.env.LD_LIBRARY_PATH, "/mnt/lib");
@@ -64,7 +64,7 @@ test("runs Dyalog on a terminal of its own, outside the SDK's terminal sessions"
   await startInterpreter(vm);
   const { args } = launch(vm);
   assert.equal(args[0], "-f");
-  assert.match(args.join(" "), /script\b.*\/mnt\/dyalog/);
+  assert.match(args.join(" "), /script\b.*\/mnt\/mapl/);
 });
 
 test("starts Dyalog in the user's files folder", async () => {
@@ -72,6 +72,14 @@ test("starts Dyalog in the user's files folder", async () => {
   await startInterpreter(vm);
   assert.equal(FILES_MOUNT, "/home/user/files");
   assert.equal(launch(vm).options.cwd, FILES_MOUNT);
+});
+
+test("starts Dyalog through the package's launcher, which sets up SALT's folders and the user configuration", async () => {
+  const vm = fakeVm();
+  await startInterpreter(vm);
+  const command = launch(vm).args.join(" ");
+  assert.match(command, /exec \/mnt\/mapl\b/);
+  assert.doesNotMatch(command, /exec \/mnt\/dyalog\b/);
 });
 
 test("sets the session options desktop RIDE uses when it starts an interpreter", async () => {

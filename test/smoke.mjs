@@ -1,5 +1,5 @@
-// Boots the guest in Node from local/ (see prepare-guest.sh), starts Dyalog, and evaluates 1+1
-// over RIDE. Exits non-zero on any failure.
+// Boots the guest in Node from local/ (see prepare-guest.sh), starts Dyalog, evaluates 1+1 over
+// RIDE and loads HttpCommand. Exits non-zero on any failure.
 import { createKernel, MemoryFs } from "unkernel/node";
 import { fileURLToPath } from "node:url";
 import { connectRide, FILES_MOUNT, guestOptions, mountInterpreter, startInterpreter } from "../src/guest.mjs";
@@ -26,6 +26,11 @@ try {
   const output = await session.execute("1+1");
   if (output.trim() !== "2") throw new Error(`1+1 gave ${JSON.stringify(output)}`);
   console.log(`smoke: 1+1 → 2 after ${elapsed()}`);
+  // HttpCommand ships in the package's Library/Conga, which SALT searches when started by mapl.
+  await session.execute("]load HttpCommand");
+  const http = (await session.execute("2⊃HttpCommand.Version")).trim();
+  if (!/^5\./.test(http)) throw new Error(`]load HttpCommand gave version ${JSON.stringify(http)}`);
+  console.log(`smoke: HttpCommand ${http} loaded after ${elapsed()}`);
 } catch (error) {
   console.error(`smoke: ${error.stack}`);
   process.exitCode = 1;
