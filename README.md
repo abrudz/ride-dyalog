@@ -22,6 +22,8 @@ Dyalog starts in `/home/user/files`, a folder the page keeps in the browser (Ind
 
 In Chrome and Edge the panel can also open a folder on your computer ("Open local folder"): it appears at `/home/user/local/<name>` and APL reads and writes it directly, so the same files can be used with desktop Dyalog. The browser remembers the folder; on a later visit "Reconnect" asks you to allow access again. Folders on your computer are not affected by the reset options below.
 
+A link can bring files in: `?import=<url>` fetches the URL once the saved files are loaded, extracts it into the folder if it is a zip, and otherwise saves it under its file name; `import` then leaves the address, so a reload does not import again. The server must allow cross-origin requests (GitHub Pages and raw.githubusercontent.com do; GitHub release downloads do not). For example, `https://abrudz.github.io/ride-dyalog/?import=https://raw.githubusercontent.com/<owner>/<repo>/main/<file>`. With `?transient` the imported files are not kept.
+
 To start over:
 
 - Reload for a fresh interpreter; your saved files stay.
@@ -105,6 +107,7 @@ Versions are pinned in one place each: RIDE in `ride.ref` (a dyalog/ride tag), D
 | `src/local-fs.mjs`, `src/local-folders.mjs` | Folders on the user's disk: the file system over a directory handle, and opening, remembering and reconnecting them |
 | `src/files-panel.mjs`, `src/folder-ops.mjs`, `src/ride-menu.mjs` | The Files panel, its folder operations (zip with fflate), and its item in RIDE's menu bar |
 | `src/files.mjs`, `src/file-store-idb.mjs` | The working folder: loading it, mirroring the guest's changes, and the IndexedDB store |
+| `src/files-mode.mjs`, `src/import.mjs` | The working folder's address options (`?reset`, `?transient`, `?import=`) and importing from a link |
 | `src/index-html.mjs`, `src/notices.mjs`, `src/site-check.mjs` | Build-time: RIDE page edits, third-party notices, site check |
 | `src/ride-session.mjs` | Minimal RIDE client for the smoke test |
 | `src/sw.js`, `src/sw-register.js` | Cross-origin isolation on hosts without header control |

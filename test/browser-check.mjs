@@ -8,7 +8,8 @@
 //     --redeploy  once the interpreter is ready, give every file a new modification time (and so a
 //                 new ETag), as a GitHub Pages deployment does, before reading the interpreter disk
 // CHROME_PATH selects the browser binary; otherwise Playwright's installed Chromium is used.
-import { readdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
+import { readdir, readFile, utimes } from "node:fs/promises";
+import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import { unzipSync, zipSync } from "fflate";
 import { chromium } from "playwright-core";
@@ -349,16 +350,22 @@ try {
       console.log(`browser-check: a local folder is read and written from APL after ${elapsed()}`);
     }
 
-    // ?import= puts a linked zip's files in the folder, then leaves the address.
-    const importZip = fileURLToPath(new URL("../dist/import-check.zip", import.meta.url));
-    await writeFile(importZip, zipSync({ "imported/hello.txt": new TextEncoder().encode("imported") }));
+    // ?import= puts a linked zip's files in the folder, then leaves the address. Links lead to other
+    // sites, so the zip comes from a second origin that allows cross-origin requests.
+    const zip = zipSync({ "imported/hello.txt": new TextEncoder().encode("imported") });
+    const zipServer = createServer((request, response) => {
+      response.writeHead(200, { "Content-Type": "application/zip", "Access-Control-Allow-Origin": "*" });
+      response.end(zip);
+    });
+    await new Promise((resolve) => zipServer.listen(0, "127.0.0.1", resolve));
     try {
-      await page.goto(`${url}?import=${encodeURIComponent(`${url}import-check.zip`)}`);
+      const link = `http://127.0.0.1:${zipServer.address().port}/import-check.zip`;
+      await page.goto(`${url}?import=${encodeURIComponent(link)}`);
       await ready(page);
       await eventually(page, "⊃⎕NGET 'imported/hello.txt'", /^imported$/, "the imported file in APL");
       if (/import/.test(await page.evaluate(() => location.search))) throw new Error("?import= stayed in the address");
     } finally {
-      await rm(importZip, { force: true });
+      zipServer.close();
     }
     console.log(`browser-check: ?import= brings a linked zip's files in after ${elapsed()}`);
   }
