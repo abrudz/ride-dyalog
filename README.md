@@ -25,6 +25,14 @@ To start over:
 - `?reset` in the address deletes them before the interpreter starts, then removes itself from the address.
 - `?transient` neither loads nor keeps files, for a session that leaves nothing behind.
 
+## Network
+
+The interpreter can reach the internet: `curl`, Conga, `HttpCommand` and anything else using TCP. Browsers cannot open TCP connections, so the VM's connections are carried by a [Wisp](https://github.com/MercuryWorkshop/wisp-protocol) proxy over a WebSocket, opened at the first connection. By default this is [freewisp.org](https://freewisp.org/), a free public proxy run by an individual; the loading popup names the proxy in use.
+
+- The proxy sees which hosts and ports you connect to, and the contents of unencrypted connections. HTTPS stays encrypted between the interpreter and the server.
+- freewisp.org allows TCP to ports 22, 80, 443, 8080 and 8443 only, by host name; resolves names through Cloudflare's family filter (adult and malware sites blocked); and limits each IP address to 15 sessions and 50 GiB a day, and each session to 2 hours and 2 GiB. Its policy forbids abuse.
+- `?wisp=wss://...` uses another Wisp server; `?wisp=off` turns networking off.
+
 ## Limits
 
 - Only files in the working folder are kept; the workspace in memory is not. Save with `)SAVE` before reloading. Files written outside the folder are lost on reload. RIDE's preferences are kept in the browser's local storage.
@@ -33,7 +41,7 @@ To start over:
 - Input lines are limited to about 830 characters; longer lines get Dyalog's INPUT LIMIT dialog. Dyalog applies this limit when its input is a terminal, which it must be for RIDE to show input lines correctly.
 - RIDE features that need Electron are absent: floating windows, new sessions, connecting to other interpreters.
 - The VM has one CPU and 256 MiB of memory. Arithmetic-heavy code runs well below native speed.
-- No network access from APL, no GUI (`⎕WC`) and no HTML rendering.
+- No GUI (`⎕WC`) and no HTML rendering.
 - `)OFF` ends the interpreter; the page then offers a restart.
 - A deployment that changes the Linux or Dyalog disk image removes the old one; a page that is already open then shows a notice asking for a reload, because files it has not read yet are gone. Deployments that leave the images unchanged do not affect open pages.
 
@@ -50,6 +58,7 @@ To start over:
 - RIDE's browser mode talks to the interpreter through `new WebSocket(...)`, one unframed RIDE message per WebSocket message. The page replaces `window.WebSocket` with a shim (`src/ws-shim.mjs`) whose connection is a TCP connection into the VM (`vm.connect(4502)`), where Dyalog runs with `RIDE_INIT=serve:127.0.0.1:4502`. The shim adds and strips RIDE's length-prefixed framing.
 - RIDE's source is not modified. The build edits only its `index.html` (`src/index-html.mjs`): a Content-Security-Policy that permits WebAssembly, the service worker, the page module, a start-up gate that holds RIDE until the shim is installed, and the boot overlay.
 - Dyalog runs on a terminal owned by `script` inside the guest, detached from the SDK's terminal sessions (`src/guest.mjs`). Dyalog echoes input lines to RIDE only when its standard input and error are a terminal, and a snapshot restore must not reattach a terminal, which would make Dyalog redraw its screen and indent the first echoed line twice.
+- The VM has a network device whose TCP connections the SDK carries over a WebSocket to a Wisp server (`src/network-mode.mjs`). A snapshot restores only onto the same network device and MAC address, so the snapshot is built with that device and a server name that never resolves, and the page supplies the chosen server.
 - The VM reads the disk images lazily with Range requests and refuses a range whose ETag differs from the one it saw first. GitHub Pages gives every file a new ETag on each deployment, so the build publishes each image under `disk/<digest of its content>/` (`src/disk-publish.mjs`), and the service worker gives responses for those paths the digest as ETag (`src/sw.js`): an unchanged image keeps its URL and validator in every deployment. The page finds the images through `disk/manifest.json`, fetched past the HTTP cache (`src/manifest.mjs`).
 - Dyalog's working folder is a host mount (9p) served by a `MemoryFs` in the page and mirrored to IndexedDB (`src/files.mjs`). Host mounts survive a snapshot restore, so the snapshot is taken with an empty folder there and the page supplies the user's files.
 - The build boots the finished site once in Node, waits until Dyalog is idle (RIDE port listening, process sleeping, no CPU time used), and saves the VM (`make-snapshot.mjs`). The page restores it, points its disk records at the URLs it is served from (`src/snapshot.mjs`), and lets RIDE connect.
@@ -87,6 +96,7 @@ Versions are pinned in one place each: RIDE in `ride.ref` (a dyalog/ride tag), D
 | `src/ws-shim.mjs`, `src/ride-frame.mjs` | WebSocket-compatible RIDE socket and RIDE wire framing |
 | `src/snapshot.mjs`, `src/readiness.mjs` | Snapshot loading and rebasing; when the session is usable |
 | `src/disk-publish.mjs`, `src/manifest.mjs` | Disk images at content-derived paths, the manifest, and detecting a newer deployment |
+| `src/network-mode.mjs` | The Wisp server for the VM's network connections, from the address |
 | `src/files.mjs`, `src/file-store-idb.mjs` | The working folder: loading it, mirroring the guest's changes, and the IndexedDB store |
 | `src/index-html.mjs`, `src/notices.mjs`, `src/site-check.mjs` | Build-time: RIDE page edits, third-party notices, site check |
 | `src/ride-session.mjs` | Minimal RIDE client for the smoke test |

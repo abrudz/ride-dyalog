@@ -6,6 +6,8 @@ import { createRuntime } from "./boot.mjs";
 import { openFileStore } from "./file-store-idb.mjs";
 import { loadFiles, mirrorFiles } from "./files.mjs";
 import { filesMode, withoutReset } from "./files-mode.mjs";
+import { netSpec } from "./guest.mjs";
+import { networkMode } from "./network-mode.mjs";
 import { readinessTracker } from "./readiness.mjs";
 import { imagesChanged, loadManifest } from "./manifest.mjs";
 import { rideSocketClass } from "./ws-shim.mjs";
@@ -44,6 +46,7 @@ function show(status) {
   if (FINAL.has(state)) return;
   state = status.state;
   document.documentElement.dataset.rdState = state;
+  if (state === "starting") document.documentElement.dataset.rdStart = status.warm ? "warm" : "cold";
   overlay.hidden = state === "ready";
   message.textContent = (state === "starting" && status.warm ? "Connecting to Dyalog APL." : MESSAGES[state]) ?? "";
   progress.hidden = state !== "downloading" || !status.total;
@@ -146,11 +149,16 @@ async function keepFiles() {
 }
 await keepFiles();
 
+// ?wisp= chooses the proxy for the guest's network connections (network-mode.mjs).
+const network = networkMode(location.search);
+el("rdbootnet").textContent = network.label;
+
 // ?cold skips the snapshot and boots Linux and Dyalog from scratch.
 const runtime = createRuntime({
   sdk,
   assets: assets ?? {},
   files,
+  net: netSpec(network.servers),
   cold: new URLSearchParams(location.search).has("cold"),
   onStatus: show,
 });

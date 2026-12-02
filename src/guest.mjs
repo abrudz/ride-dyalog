@@ -5,9 +5,15 @@ export const RIDE_PORT = 4502;
 export const MOUNT = "/mnt";
 // The user's working folder: Dyalog's current directory, a host mount the page keeps (files.mjs).
 export const FILES_MOUNT = "/home/user/files";
-export const NET_OFF = undefined;
-export function netSpec() {
-  throw new Error("not implemented");
+
+// The network device: the guest's TCP connections are carried by a Wisp server over one
+// WebSocket, opened at the first connection. A snapshot restores only onto the same device and
+// MAC address, so the snapshot is built with it and NET_OFF, and the page picks the server.
+export const NET_MAC = "52:54:00:52:49:44";
+// A name that never resolves (a loopback address would make browsers ask for local-network access).
+export const NET_OFF = "wss://wisp.invalid/";
+export function netSpec(servers) {
+  return { kind: "net", mac: NET_MAC, backend: { kind: "wisp", servers } };
 }
 const OUTPUT_KEPT = 4096;
 const EXIT_REPORT = "/tmp/dyalog.exit";

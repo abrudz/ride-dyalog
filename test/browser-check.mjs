@@ -22,7 +22,8 @@ const TIMEOUT_MS = 300_000;
 // - Chrome disallows unload handlers by default and reports the ones RIDE's bundled jQuery and
 //   GoldenLayout register; nothing on the page depends on them.
 // - A missing favicon request.
-const KNOWN_NOISE = [/Permissions policy violation: unload is not allowed/, /favicon/];
+// - The unkernel SDK reports opening its Wisp connection on the console's error level.
+const KNOWN_NOISE = [/Permissions policy violation: unload is not allowed/, /favicon/, /\[net\] wisp connected: /];
 
 const { server, url } = await serve({ port: 0, pages });
 const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
