@@ -36,7 +36,8 @@ export async function serve({ port = 8080, pages = false, root = fileURLToPath(n
   const base = pages ? PAGES_BASE : "/";
   const server = createServer((request, response) => {
     handle(request, response).catch((error) => {
-      if (error.code === "ERR_STREAM_PREMATURE_CLOSE" && response.destroyed) return;
+      // The browser abandoned the transfer, for instance by reloading the page.
+      if (["ERR_STREAM_PREMATURE_CLOSE", "ERR_STREAM_UNABLE_TO_PIPE"].includes(error.code) && response.destroyed) return;
       console.error(error);
       if (response.headersSent) response.destroy(error);
       else response.writeHead(500).end("Local file read failed");
