@@ -120,3 +120,18 @@ test("fails when RIDE's index.html no longer has the expected structure", () => 
   assert.throws(() => transformIndex(RIDE_INDEX.replace("<script src=src/pre_init.js   ></script>", "")), /pre_init/);
   assert.throws(() => transformIndex(RIDE_INDEX.replace(/<meta http-equiv[^>]*>/, "")), /Content-Security-Policy/);
 });
+
+const filesPanel = (html) => html.slice(html.indexOf('<div id="rdfiles"'), html.indexOf('<div id="rdnote"'));
+
+test("labels the Files panel's zip actions Upload zip and Download zip", () => {
+  const panel = filesPanel(transformIndex(RIDE_INDEX));
+  assert.match(panel, /<label>Upload zip<input id="rdfileszip"/);
+  assert.match(panel, /<button id="rdfilesdownloadall" type="button">Download zip<\/button>/);
+});
+
+test("adds Import from URL to the Files panel, with a hidden field for the link", () => {
+  const panel = filesPanel(transformIndex(RIDE_INDEX));
+  assert.match(panel, /<button id="rdfilesimport" type="button">Import from URL<\/button>/);
+  assert.match(panel, /<form id="rdfilesimportform"[^>]*hidden[^>]*>/);
+  assert.match(panel, /<input id="rdfilesurl" type="url"[^>]*required/);
+});
