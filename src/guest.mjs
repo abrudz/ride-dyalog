@@ -5,6 +5,10 @@ export const RIDE_PORT = 4502;
 export const MOUNT = "/mnt";
 // The user's working folder: Dyalog's current directory, a host mount the page keeps (files.mjs).
 export const FILES_MOUNT = "/home/user/files";
+export const NET_OFF = undefined;
+export function netSpec() {
+  throw new Error("not implemented");
+}
 const OUTPUT_KEPT = 4096;
 const EXIT_REPORT = "/tmp/dyalog.exit";
 export const guestOptions = { cpus: 1, memoryMiB: 256 };
