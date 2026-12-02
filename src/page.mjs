@@ -187,6 +187,14 @@ window.WebSocket = class extends RideSocket {
     });
     const onMessage = (event) => observe(event.data);
     this.addEventListener("message", onMessage);
+    // The number of idle prompts so far: each executed line ends with one. RIDE shows a fresh
+    // prompt as soon as the input echo arrives, before the interpreter reports it is busy, so tests
+    // tell that a line has finished by this count.
+    const root = document.documentElement;
+    root.dataset.rdPrompts ??= "0";
+    this.addEventListener("message", (event) => {
+      if (event.data === '["SetPromptType",{"type":1}]') root.dataset.rdPrompts = String(Number(root.dataset.rdPrompts) + 1);
+    });
     this.addEventListener("close", (event) => show({ state: "closed", detail: event.reason || undefined }));
   }
 };
