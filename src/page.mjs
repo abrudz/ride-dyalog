@@ -6,6 +6,7 @@ import { createRuntime } from "./boot.mjs";
 import { openFileStore } from "./file-store-idb.mjs";
 import { loadFiles, mirrorFiles } from "./files.mjs";
 import { createFilesPanel } from "./files-panel.mjs";
+import { createLocalFolders } from "./local-folders.mjs";
 import { addFilesMenu } from "./ride-menu.mjs";
 import { filesMode, withoutReset } from "./files-mode.mjs";
 import { netSpec } from "./guest.mjs";
@@ -207,6 +208,10 @@ window.WebSocket = class extends RideSocket {
 // "Files", first in RIDE's menu bar, opens the Files panel.
 const filesPanel = createFilesPanel({ fs: files, changed: (paths) => hostChanged(paths) });
 addFilesMenu(D, () => filesPanel.toggle());
+// Folders on the user's disk, where the browser supports it. rideDyalogMountLocal mounts a
+// directory handle obtained otherwise (the browser check uses a private-file-system folder).
+const localFolders = createLocalFolders({ mount: (path, fs) => runtime.mount(path, fs) });
+window.rideDyalogMountLocal = (handle) => localFolders.mountHandle(handle);
 
 if (assets && await window.rideDyalogIsolation !== "reloading") {
   runtime.start().catch(() => {});

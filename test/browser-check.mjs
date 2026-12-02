@@ -202,9 +202,9 @@ try {
   // Files in the working folder are kept in the browser across reloads.
   await run(page, "(⊂'kept') ⎕NPUT 'persist-check.txt' 1");
   await run(page, ")SAVE persist-check");
-  if (!await page.evaluate(() => /persist-check\.dws ⍝ saved/.test(D.ide.wins[0].me.getValue()))) {
-    throw new Error(`)SAVE did not save; the session ends with:\n${await page.evaluate(() => D.ide.wins[0].me.getValue().slice(-600))}`);
-  }
+  // Closing the editor can leave a second idle prompt that arrives while )SAVE runs, so wait for
+  // its reply rather than for the prompt.
+  await until(page, () => /persist-check\.dws ⍝ saved/.test(D.ide.wins[0].me.getValue()), ")SAVE's reply");
   await saved(page, ["/persist-check.txt", "/persist-check.dws"]);
   await page.reload();
   await ready(page);
@@ -315,6 +315,39 @@ try {
     await page.dispatchEvent("#rdfiles", "drop", { dataTransfer: dropped });
     await eventually(page, "⊃⎕NGET 'dropped.txt'", /^dropped$/, "the dropped file in APL");
     console.log(`browser-check: the Files panel moves files in and out after ${elapsed()}`);
+
+    // Folders on disk, where the browser has the File System Access API. A folder of the browser's
+    // private file system has the same handle API and stands in for one the user picks.
+    if (await page.evaluate(() => "showDirectoryPicker" in window)) {
+      await page.locator("#rdlocal").waitFor({ state: "visible" });
+      await page.evaluate(async () => {
+        const root = await navigator.storage.getDirectory();
+        const dir = await root.getDirectoryHandle("local-check", { create: true });
+        const writable = await (await dir.getFileHandle("from-disk.txt", { create: true })).createWritable();
+        await writable.write("on disk");
+        await writable.close();
+        await window.rideDyalogMountLocal(dir);
+      });
+      await page.locator('[data-local="/home/user/local/local-check"]').waitFor();
+      await eventually(page, "⊃⎕NGET '/home/user/local/local-check/from-disk.txt'", /^on disk$/, "a local folder's file in APL");
+      await run(page, "(⊂'from apl') ⎕NPUT '/home/user/local/local-check/to-disk.txt' 1");
+      const written = await page.evaluate(async () => {
+        const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle("local-check");
+        return (await (await dir.getFileHandle("to-disk.txt")).getFile()).text();
+      });
+      if (written.trim() !== "from apl") throw new Error(`APL wrote ${JSON.stringify(written)} to the local folder`);
+      await run(page, "lcvar←⍳5");
+      await expectLine(page, ")SAVE /home/user/local/local-check/lc", /lc\.dws ⍝? *saved/, "a workspace saved to the local folder");
+      const saved = await page.evaluate(async () => {
+        const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle("local-check");
+        return (await (await dir.getFileHandle("lc.dws")).getFile()).size;
+      });
+      if (!(saved > 1000)) throw new Error(`The workspace in the local folder has ${saved} bytes`);
+      await run(page, ")CLEAR");
+      await run(page, ")LOAD /home/user/local/local-check/lc");
+      await expectLine(page, "+/lcvar", /^15$/, "the workspace loaded back from the local folder");
+      console.log(`browser-check: a local folder is read and written from APL after ${elapsed()}`);
+    }
   }
 
   const unexpected = problems.filter((p) => !KNOWN_NOISE.some((noise) => noise.test(p)));

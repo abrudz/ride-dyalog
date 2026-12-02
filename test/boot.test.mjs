@@ -217,3 +217,13 @@ test("gives the VM the page's network device on a cold boot and on a restore", a
   await warmRuntime(warm, { net }).r.start();
   assert.equal(warm.sdk.restoreOptions.net, net);
 });
+
+test("mounts a file system in the running VM", async () => {
+  const f = fakes();
+  const mounted = [];
+  f.vm.mount = async (path, fs) => { mounted.push([path, fs]); return { path }; };
+  const { r } = runtime(f);
+  const fs = { name: "local" };
+  assert.deepEqual(await r.mount("/home/user/local/project", fs), { path: "/home/user/local/project" });
+  assert.deepEqual(mounted, [["/home/user/local/project", fs]]);
+});

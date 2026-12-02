@@ -92,6 +92,12 @@ test("adds a hidden Files panel", () => {
   assert.match(transformIndex(RIDE_INDEX), /<div id="rdfiles"[^>]*hidden[^>]*>/);
 });
 
+test("adds a hidden section for local folders to the Files panel", () => {
+  const html = transformIndex(RIDE_INDEX);
+  const panel = html.slice(html.indexOf('<div id="rdfiles"'), html.indexOf('<div id="rdnote"'));
+  assert.match(panel, /<section id="rdlocal"[^>]*hidden[^>]*>/);
+});
+
 test("adds the boot status overlay", () => {
   assert.match(transformIndex(RIDE_INDEX), /<div id="rdboot"[^>]*>/);
 });
