@@ -98,13 +98,13 @@ async function enter(page, line) {
 
 // Enters a line and waits until the interpreter has finished it and shows a new prompt; a line
 // typed while it is busy can be lost.
+// RIDE shows a fresh prompt as soon as the input echo arrives, so a line has finished when the
+// interpreter has sent another idle prompt (the page counts them in data-rd-prompts).
 async function run(page, line) {
-  const before = await page.evaluate(() => D.ide.wins[0].me.getValue().length);
+  await settled(page);
+  const before = await page.evaluate(() => Number(document.documentElement.dataset.rdPrompts));
   await enter(page, line);
-  await until(page, (length) => {
-    const session = D.ide.wins[0].me.getValue();
-    return session.length > length && D.ide.promptType === 1 && /\n {6}$/.test(session);
-  }, `"${line}" to finish`, before);
+  await until(page, (count) => Number(document.documentElement.dataset.rdPrompts) > count, `"${line}" to finish`, before);
 }
 
 // Waits until the page's IndexedDB store holds these paths of the working folder.
