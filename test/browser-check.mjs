@@ -61,7 +61,10 @@ async function ready(page) {
   const state = await until(page, () => {
     const s = document.documentElement.dataset.rdState;
     return ["ready", "failed", "unsupported", "exited"].includes(s) && s;
-  }, "the interpreter");
+  }, "the interpreter").catch(async (error) => {
+    const where = await page.evaluate(() => `state ${document.documentElement.dataset.rdState}, start ${document.documentElement.dataset.rdStart}: ${document.getElementById("rdboot")?.innerText}`).catch(() => "");
+    throw new Error(`${error.message} (${where})`);
+  });
   if (state !== "ready") {
     throw new Error(`Interpreter ${state}: ${await page.evaluate(() => document.getElementById("rdboot")?.innerText)}`);
   }

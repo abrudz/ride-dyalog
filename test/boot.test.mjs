@@ -4,7 +4,7 @@ import { createRuntime } from "../src/boot.mjs";
 
 const assets = { distro: "https://example.test/disk/debian.erofs", disk: "https://example.test/disk/dyalog.ext4" };
 
-function fakes({ support = { ok: true, problems: [] }, mountFails = false, connect, restoreFails = false, attachFails = false } = {}) {
+function fakes({ support = { ok: true, problems: [] }, mountFails = false, connect, restoreFails = false, attachFails = false, idle } = {}) {
   const log = [];
   const exit = Promise.withResolvers();
   const vm = { name: "vm", stopped: false, async stop() { this.stopped = true; log.push("stop"); } };
@@ -38,6 +38,12 @@ function fakes({ support = { ok: true, problems: [] }, mountFails = false, conne
       assert.equal(v, vm);
       if (attachFails) throw new Error("Dyalog is not running");
       return { pid: 42, exited: exit.promise };
+    },
+    async waitUntilIdle(v, pid, options) {
+      log.push("idle");
+      assert.equal(v, vm);
+      guest.idleArgs = { pid, options };
+      return idle?.();
     },
     async connectRide(v, options) { log.push("connect"); guest.connectOptions = options; return connect ? connect() : { socket: true }; },
   };
@@ -109,6 +115,36 @@ test("connects RIDE to the running interpreter, stopping if the interpreter ends
   assert.ok(f.guest.connectOptions.exited instanceof Promise);
 });
 
+test("connects to a cold-booted interpreter only once it is idle", async () => {
+  const idle = Promise.withResolvers();
+  const f = fakes({ idle: () => idle.promise });
+  const { r } = runtime(f);
+  const connecting = r.connect();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.ok(!f.log.includes("connect"));
+  idle.resolve();
+  await connecting;
+  assert.deepEqual(f.log.slice(f.log.indexOf("start")), ["start", "idle", "connect"]);
+  assert.equal(f.guest.idleArgs.pid, 42);
+});
+
+test("fails the connection with the reason when a cold-booted interpreter does not become idle", async () => {
+  const f = fakes({ idle: async () => { throw new Error("Dyalog did not become idle within 300000 ms"); } });
+  const { r } = runtime(f, { exitNoticeMs: 10 });
+  await assert.rejects(r.connect(), /did not become idle/);
+  assert.ok(!f.log.includes("connect"));
+});
+
+test("reports Dyalog's exit, not the failed idle wait, when Dyalog ends while it starts", async () => {
+  const f = fakes({ idle: async () => { throw new Error("Reading the interpreter's state failed"); } });
+  const { r, statuses } = runtime(f);
+  const connecting = r.connect().catch(() => statuses.push({ state: "connection failed" }));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  f.exit.resolve({ exitCode: 1, output: "Dyalog could not start" });
+  await connecting;
+  assert.deepEqual(statuses.slice(-2).map((s) => s.state), ["exited", "connection failed"]);
+});
+
 test("reports a failed start with its cause", async () => {
   const f = fakes({ mountFails: true });
   const { r, statuses } = runtime(f);
@@ -146,6 +182,13 @@ test("restores the published snapshot and finds its interpreter instead of booti
   assert.equal(f.sdk.restoreOptions.worker, true);
   assert.equal(loads[0][0], f.sdk.decodeSnapshot);
   assert.equal(loads[0][1], warmAssets);
+});
+
+test("connects to a restored interpreter without waiting for it to become idle", async () => {
+  const f = fakes({ idle: () => new Promise(() => {}) });
+  const { r } = warmRuntime(f);
+  assert.deepEqual(await r.connect(), { socket: true });
+  assert.ok(!f.log.includes("idle"));
 });
 
 test("reports resuming while it restores", async () => {
