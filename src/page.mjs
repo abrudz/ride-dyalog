@@ -6,9 +6,11 @@ import { createRuntime } from "./boot.mjs";
 import { openFileStore } from "./file-store-idb.mjs";
 import { loadFiles, mirrorFiles } from "./files.mjs";
 import { createFilesPanel } from "./files-panel.mjs";
+import { filesNote } from "./files-note.mjs";
 import { createLocalFolders } from "./local-folders.mjs";
 import { addFilesMenu } from "./ride-menu.mjs";
-import { filesMode, withoutReset } from "./files-mode.mjs";
+import { filesMode, withoutParameters, withoutReset } from "./files-mode.mjs";
+import { importFromUrl } from "./import.mjs";
 import { netSpec } from "./guest.mjs";
 import { networkMode } from "./network-mode.mjs";
 import { readinessTracker } from "./readiness.mjs";
@@ -75,11 +77,7 @@ const assets = await loadManifest(site).catch((error) => {
 // The working folder (Dyalog's current directory) is kept in IndexedDB. One tab saves it: the
 // one holding the lock. A reload's new page waits briefly for the old page to release it.
 const files = new sdk.MemoryFs();
-const fileNote = el("rdnote");
-const say = (text) => {
-  fileNote.textContent = text;
-  fileNote.hidden = false;
-};
+const say = filesNote(el("rdnote"));
 function holdFilesLock() {
   if (!navigator.locks) return Promise.resolve(true);
   return new Promise((resolve) => {
@@ -154,6 +152,17 @@ async function keepFiles() {
   });
 }
 await keepFiles();
+
+// ?import=<url> brings the file at a link into the folder, once: the address then loses it.
+if (mode.import) {
+  try {
+    const { files: count } = await importFromUrl(mode.import, files, (paths) => hostChanged(paths));
+    say(`Imported ${count} file${count === 1 ? "" : "s"} from ${new URL(mode.import).host}.`, 8);
+  } catch (error) {
+    say(`Importing ${mode.import} failed (${error.message}).`);
+  }
+  history.replaceState(history.state, "", withoutParameters(location.href, ["import"]));
+}
 
 // ?wisp= chooses the proxy for the guest's network connections (network-mode.mjs).
 const network = networkMode(location.search);
