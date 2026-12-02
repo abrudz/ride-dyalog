@@ -8,11 +8,15 @@ import * as defaultGuest from "./guest.mjs";
 import { FILES_MOUNT } from "./guest.mjs";
 import { loadSnapshot as defaultLoadSnapshot } from "./snapshot.mjs";
 
+// A cold start on a slow device; the wait ends sooner when Dyalog is idle.
+const IDLE_TIMEOUT_MS = 300_000;
+
 export function createRuntime({
   sdk, assets, files, net, guest = defaultGuest, isolated = globalThis.crossOriginIsolated, cold = false,
-  loadSnapshot = defaultLoadSnapshot, onStatus = () => {},
+  loadSnapshot = defaultLoadSnapshot, onStatus = () => {}, exitNoticeMs = 3000,
 }) {
   let started;
+  let idle;
 
   // Restore requires the same disks as when the snapshot was taken, a file system for each mount
   // path it had (the working folder is the page's `files`), and the same network device (`net`).
@@ -26,13 +30,26 @@ export function createRuntime({
     ...extra,
   });
 
-  function running(vm, { exited }, warm) {
+  function running(vm, { pid, exited }, warm) {
     exited.then(
       (exit) => onStatus({ state: "exited", detail: describeExit(exit) }),
       (error) => onStatus({ state: "failed", detail: error.message }),
     );
     onStatus({ state: "starting", warm });
-    return { vm, exited };
+    return { vm, pid, exited, warm };
+  }
+
+  // Dyalog ending while it starts makes the idle wait fail at once, while `exited`, which reports
+  // the exit with Dyalog's output, notices within two seconds; the failure waits for it that long.
+  async function untilIdle({ vm, pid, exited }) {
+    try {
+      await guest.waitUntilIdle(vm, pid, { timeoutMs: IDLE_TIMEOUT_MS });
+    } catch (error) {
+      let timer;
+      await Promise.race([exited, new Promise((resolve) => { timer = setTimeout(resolve, exitNoticeMs); })]);
+      clearTimeout(timer);
+      throw error;
+    }
   }
 
   async function resume() {
@@ -81,11 +98,13 @@ export function createRuntime({
 
   const start = () => (started ??= run());
 
-  // On a cold start, Dyalog loads its session (SALT, user commands) before its RIDE server
-  // answers, which takes tens of seconds under emulation.
+  // A restored interpreter is idle at its prompt. A cold-booted one spends tens of seconds loading
+  // its session (SALT, user commands), and Dyalog can accept a RIDE connection made then without
+  // ever answering it, so a cold start connects once the interpreter is idle.
   async function connect() {
-    const { vm, exited } = await start();
-    return guest.connectRide(vm, { exited, timeoutMs: 120_000 });
+    const interpreter = await start();
+    if (!interpreter.warm) await (idle ??= untilIdle(interpreter));
+    return guest.connectRide(interpreter.vm, { exited: interpreter.exited, timeoutMs: 120_000 });
   }
 
   // A host file system mounted in the running VM (a folder on the user's disk).

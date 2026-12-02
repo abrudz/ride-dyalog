@@ -130,9 +130,19 @@ test("connects to a cold-booted interpreter only once it is idle", async () => {
 
 test("fails the connection with the reason when a cold-booted interpreter does not become idle", async () => {
   const f = fakes({ idle: async () => { throw new Error("Dyalog did not become idle within 300000 ms"); } });
-  const { r } = runtime(f);
+  const { r } = runtime(f, { exitNoticeMs: 10 });
   await assert.rejects(r.connect(), /did not become idle/);
   assert.ok(!f.log.includes("connect"));
+});
+
+test("reports Dyalog's exit, not the failed idle wait, when Dyalog ends while it starts", async () => {
+  const f = fakes({ idle: async () => { throw new Error("Reading the interpreter's state failed"); } });
+  const { r, statuses } = runtime(f);
+  const connecting = r.connect().catch(() => statuses.push({ state: "connection failed" }));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  f.exit.resolve({ exitCode: 1, output: "Dyalog could not start" });
+  await connecting;
+  assert.deepEqual(statuses.slice(-2).map((s) => s.state), ["exited", "connection failed"]);
 });
 
 test("reports a failed start with its cause", async () => {
