@@ -202,9 +202,9 @@ try {
   // Files in the working folder are kept in the browser across reloads.
   await run(page, "(⊂'kept') ⎕NPUT 'persist-check.txt' 1");
   await run(page, ")SAVE persist-check");
-  if (!await page.evaluate(() => /persist-check\.dws ⍝ saved/.test(D.ide.wins[0].me.getValue()))) {
-    throw new Error(`)SAVE did not save; the session ends with:\n${await page.evaluate(() => D.ide.wins[0].me.getValue().slice(-600))}`);
-  }
+  // Closing the editor can leave a second idle prompt that arrives while )SAVE runs, so wait for
+  // its reply rather than for the prompt.
+  await until(page, () => /persist-check\.dws ⍝ saved/.test(D.ide.wins[0].me.getValue()), ")SAVE's reply");
   await saved(page, ["/persist-check.txt", "/persist-check.dws"]);
   await page.reload();
   await ready(page);
