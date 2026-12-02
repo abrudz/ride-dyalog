@@ -19,6 +19,8 @@ async function withTree(run) {
     [join(ride, "node_modules/monaco-editor/LICENSE")]: "Monaco licence text",
     [join(ride, "node_modules/monaco-editor/ThirdPartyNotices.txt")]: "Monaco third-party notices",
     [join(sdk, "LICENSE")]: "unkernel combined licence text",
+    [join(root, "site/node_modules/fflate/package.json")]: JSON.stringify({ name: "fflate", version: "0.8.2", license: "MIT" }),
+    [join(root, "site/node_modules/fflate/LICENSE")]: "fflate licence text",
     [join(sdk, "THIRD-PARTY.md")]: "unkernel third-party text",
   };
   for (const [path, text] of Object.entries(files)) {
@@ -26,7 +28,7 @@ async function withTree(run) {
     await writeFile(path, text);
   }
   try {
-    await run({ ride, sdk, libraries: ["jquery", "toastr", "monaco-editor"] });
+    await run({ ride, sdk, libraries: ["jquery", "toastr", "monaco-editor"], site: { root: join(root, "site"), names: ["fflate"] } });
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -50,4 +52,8 @@ test("includes the unkernel SDK's licence and third-party notices", () => withTr
   const notices = await buildNotices(sources);
   assert.match(notices, /unkernel combined licence text/);
   assert.match(notices, /unkernel third-party text/);
+}));
+
+test("includes the site's own bundled libraries", () => withTree(async (sources) => {
+  assert.match(await buildNotices(sources), /fflate 0\.8\.2[\s\S]*fflate licence text/);
 }));

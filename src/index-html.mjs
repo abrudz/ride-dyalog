@@ -31,6 +31,36 @@ const OVERLAY_STYLE = `<style>
     .rdnotice button { margin-top: 0.5em; }
     #rdupdate { right: 1em; }
     #rdnote { left: 1em; }
+    #rdfiles { position: fixed; left: 0; top: 72px; width: 280px; height: calc(100vh - 96px); z-index: 150;
+      display: flex; flex-direction: column; box-sizing: border-box; padding: 0.5em; gap: 0.5em;
+      background: #f7f7f7; color: #222; border-right: 1px solid #ccc; font: 13px/1.4 system-ui, sans-serif; }
+    #rdfiles[hidden] { display: none; }
+    /* RIDE floats its top-level submenus; "Files" is a top-level item without one (ride-menu.mjs). */
+    .menu > a { float: left; padding: 0 5px; border: solid transparent 1px; }
+    #rdfiles button, #rdfiles label { text-transform: none; letter-spacing: normal; min-width: 0; height: auto; margin: 0; }
+    #rdfiles header button { border: none; background: none; color: inherit; font-size: 1.2em; cursor: pointer; padding: 0 0.3em; }
+    #rdfiles.rd-dropping { outline: 2px dashed #4a7bd1; outline-offset: -4px; }
+    #rdfiles header { display: flex; align-items: baseline; gap: 0.5em; }
+    #rdfiles header strong { font-size: 1.1em; }
+    #rdfiles header code { opacity: 0.7; flex: 1; overflow: hidden; text-overflow: ellipsis; }
+    #rdfiles .rd-actions { display: flex; flex-wrap: wrap; gap: 0.3em; }
+    #rdfiles .rd-actions label, #rdfiles .rd-actions button { font: inherit; padding: 0.15em 0.5em; border: 1px solid #aaa;
+      border-radius: 3px; background: #fff; color: inherit; cursor: pointer; }
+    #rdfiles .rd-tree { flex: 1; overflow: auto; border: 1px solid #ddd; background: #fff; }
+    #rdfiles .rd-row { display: flex; align-items: center; gap: 0.3em; padding: 0.1em 0.3em; white-space: nowrap; }
+    #rdfiles .rd-row:hover { background: #eef3fb; }
+    #rdfiles .rd-name { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+    #rdfiles .rd-dir > .rd-name { font-weight: 600; }
+    #rdfiles .rd-size { opacity: 0.6; font-size: 0.9em; }
+    #rdfiles .rd-row button { border: none; background: none; color: inherit; cursor: pointer; padding: 0 0.2em; opacity: 0.7; }
+    #rdfiles .rd-row button:hover { opacity: 1; }
+    #rdfiles .rd-empty, #rdfiles .rd-hint { opacity: 0.6; padding: 0.3em; margin: 0; }
+    @media (prefers-color-scheme: dark) {
+      #rdfiles { background: #252526; color: #ddd; border-color: #444; }
+      #rdfiles .rd-tree { background: #1e1e1e; border-color: #444; }
+      #rdfiles .rd-actions label, #rdfiles .rd-actions button { background: #333; border-color: #555; }
+      #rdfiles .rd-row:hover { background: #2a2d2e; }
+    }
     @media (prefers-color-scheme: dark) {
       #rdboot .rdcard { background: #2b2b2b; color: #ddd; }
       #rdboot pre { background: #1d1d1d; }
@@ -48,6 +78,17 @@ const OVERLAY = `<div id="rdboot" role="status" aria-live="polite">
     <button id="rdbootclear" type="button" hidden>Clear saved files</button>
     <p id="rdbootnet"></p>
   </div>
+</div>
+<div id="rdfiles" role="region" aria-label="Files" hidden>
+  <header><strong>Files</strong><code id="rdfileswhere">/home/user/files</code><button id="rdfilesclose" type="button" title="Close">×</button></header>
+  <div class="rd-actions">
+    <label>Upload files<input id="rdfilesupload" type="file" multiple hidden></label>
+    <label>Upload folder<input id="rdfilesfolder" type="file" webkitdirectory hidden></label>
+    <label>Upload zip and extract<input id="rdfileszip" type="file" accept=".zip,application/zip" hidden></label>
+    <button id="rdfilesdownloadall" type="button">Download all as zip</button>
+  </div>
+  <div id="rdfilestree" class="rd-tree"></div>
+  <p class="rd-hint">Drop files or folders here to upload them.</p>
 </div>
 <div id="rdnote" class="rdnotice" role="status" hidden></div>
 <div id="rdupdate" class="rdnotice" role="status" hidden>
@@ -71,6 +112,7 @@ export function transformIndex(html) {
   html = once(html, /<meta http-equiv="Content-Security-Policy" content="[^"]*">/,
     () => `<meta http-equiv="Content-Security-Policy" content="${CSP}">
   <script src="sw-register.js"></script>
+  <script type="importmap">{"imports":{"fflate":"./rd/vendor/fflate.mjs"}}</script>
   <script type="module" src="rd/page.mjs"></script>
   ${OVERLAY_STYLE}`, "Content-Security-Policy");
   html = once(html, /<script src=src\/pre_init\.js\s*><\/script>/, (match) => `${match}\n${GATE}`, "pre_init.js script");

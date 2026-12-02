@@ -1,5 +1,6 @@
 // Assembles THIRD-PARTY-NOTICES.txt for the site from the licence files of what it ships: RIDE,
-// the libraries RIDE loads from node_modules, and the unkernel SDK. RIDE's own lib/ files are
+// the libraries RIDE loads from node_modules, the site's own bundled libraries, and the unkernel
+// SDK. RIDE's own lib/ files are
 // covered by RIDE's licence notice as RIDE distributes them.
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -27,12 +28,14 @@ async function library(ride, name) {
   return section(`${pkg.name} ${pkg.version}`, ...texts);
 }
 
-export async function buildNotices({ ride, sdk, libraries }) {
+// `site`: libraries the site bundles itself, as { root, names } with root holding node_modules.
+export async function buildNotices({ ride, sdk, libraries, site = { root: undefined, names: [] } }) {
   const parts = [
-    "THIRD-PARTY SOFTWARE NOTICES\n\nThis site distributes the components listed below under their own licences. The Dyalog APL\ninterpreter in disk/dyalog.ext4 is covered by licences/dyalog.txt.",
+    "THIRD-PARTY SOFTWARE NOTICES\n\nThis site distributes the components listed below under their own licences. The Dyalog APL\ninterpreter on the interpreter disk image (dyalog.ext4) is covered by licences/dyalog.txt.",
     section("RIDE (https://github.com/Dyalog/ride)", await readFile(join(ride, "licence"), "utf8")),
   ];
   for (const name of libraries) parts.push(await library(ride, name));
+  for (const name of site.names) parts.push(await library(site.root, name));
   parts.push(section(
     "unkernel (https://github.com/pithings/unkernel)",
     await readOptional(join(sdk, "LICENSE")),

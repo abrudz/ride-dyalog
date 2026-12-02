@@ -18,6 +18,8 @@ Browsers: the VM needs WebAssembly JSPI (Chrome and Edge 137 or later, Firefox 1
 
 Dyalog starts in `/home/user/files`, a folder the page keeps in the browser (IndexedDB). Workspaces saved with `)SAVE`, files written with `⎕NPUT`, and anything else written there are back after a reload, while the interpreter itself starts fresh as before. Deleting files there, from APL or with `⎕SH`, deletes them from the browser too.
 
+**Files** (first in the menu bar) opens a panel on the left with the folder's contents. Upload files, a whole folder, or a zip to extract into it, or drop files and folders on the panel; download a file, a directory as a zip, or everything as a zip; delete entries. Code kept as text with Link (`]link.create # myproject`) travels well: download the folder as a zip to continue with desktop Dyalog, and upload it again to continue here. Saved workspaces (`.dws`) work in both directions too.
+
 To start over:
 
 - Reload for a fresh interpreter; your saved files stay.
@@ -98,6 +100,7 @@ Versions are pinned in one place each: RIDE in `ride.ref` (a dyalog/ride tag), D
 | `src/snapshot.mjs`, `src/readiness.mjs` | Snapshot loading and rebasing; when the session is usable |
 | `src/disk-publish.mjs`, `src/manifest.mjs` | Disk images at content-derived paths, the manifest, and detecting a newer deployment |
 | `src/network-mode.mjs` | The Wisp server for the VM's network connections, from the address |
+| `src/files-panel.mjs`, `src/folder-ops.mjs`, `src/ride-menu.mjs` | The Files panel, its folder operations (zip with fflate), and its item in RIDE's menu bar |
 | `src/files.mjs`, `src/file-store-idb.mjs` | The working folder: loading it, mirroring the guest's changes, and the IndexedDB store |
 | `src/index-html.mjs`, `src/notices.mjs`, `src/site-check.mjs` | Build-time: RIDE page edits, third-party notices, site check |
 | `src/ride-session.mjs` | Minimal RIDE client for the smoke test |

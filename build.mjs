@@ -100,10 +100,13 @@ await compileStyles();
 const { version } = await writeVersion(tag);
 
 for (const name of ["sw.js", "sw-register.js"]) await cp(`${here}src/${name}`, dist + name);
-for (const name of ["page.mjs", "boot.mjs", "files.mjs", "files-mode.mjs", "file-store-idb.mjs", "guest.mjs", "manifest.mjs", "network-mode.mjs", "readiness.mjs", "ride-frame.mjs", "snapshot.mjs", "ws-shim.mjs"]) {
+for (const name of ["page.mjs", "boot.mjs", "files.mjs", "files-mode.mjs", "files-panel.mjs", "file-store-idb.mjs", "folder-ops.mjs", "ride-menu.mjs", "guest.mjs", "manifest.mjs", "network-mode.mjs", "readiness.mjs", "ride-frame.mjs", "snapshot.mjs", "ws-shim.mjs"]) {
   await cp(`${here}src/${name}`, `${dist}rd/${name}`);
 }
 for (const name of [...await sdkModules(sdk), "unkernel.wasm"]) await cp(sdk + name, `${dist}rd/sdk/${name}`);
+// Zip archives for the Files panel; index.html's import map points "fflate" here.
+await mkdir(`${dist}rd/vendor`, { recursive: true });
+await cp(`${here}node_modules/fflate/esm/browser.js`, `${dist}rd/vendor/fflate.mjs`);
 // Content-derived paths keep disk reads valid across deployments (see src/disk-publish.mjs);
 // make-snapshot.mjs adds the snapshot to the manifest.
 await writeManifest(dist, {
@@ -111,7 +114,7 @@ await writeManifest(dist, {
   disk: await publishImage(`${here}local/dyalog.ext4`, dist, "dyalog.ext4"),
 });
 
-await writeFile(`${dist}THIRD-PARTY-NOTICES.txt`, await buildNotices({ ride, sdk: `${sdk}../`, libraries: Object.keys(LIBRARIES) }));
+await writeFile(`${dist}THIRD-PARTY-NOTICES.txt`, await buildNotices({ ride, sdk: `${sdk}../`, libraries: Object.keys(LIBRARIES), site: { root: here, names: ["fflate"] } }));
 await mkdir(`${dist}licences`, { recursive: true });
 await cp(`${here}local/dyalog-LICENSE`, `${dist}licences/dyalog.txt`);
 

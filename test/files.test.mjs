@@ -187,3 +187,44 @@ test("saves nothing once stopped, including changes made before", async () => {
   await tick(20);
   assert.deepEqual(store.applied, []);
 });
+
+test("saves a file the page reports as changed", async () => {
+  const fs = new MemoryFs();
+  const store = memoryStore();
+  const mirror = mirrorFiles(fs, store, { quietMs: 1 });
+  fs.writeFile("/uploaded.txt", "from the page");
+  mirror.hostChanged(["/uploaded.txt"]);
+  await mirror.flush();
+  assert.equal(text(store.map.get("/uploaded.txt").data), "from the page");
+});
+
+test("saves a directory the page reports with everything under it", async () => {
+  const fs = new MemoryFs();
+  const store = memoryStore();
+  const mirror = mirrorFiles(fs, store, { quietMs: 1 });
+  fs.writeFile("/proj/a.aplf", "a");
+  fs.writeFile("/proj/sub/b.apln", "b");
+  mirror.hostChanged(["/proj"]);
+  await mirror.flush();
+  assert.deepEqual([...store.map.keys()].sort(), ["/proj", "/proj/a.aplf", "/proj/sub", "/proj/sub/b.apln"]);
+});
+
+test("removes what the page deletes", async () => {
+  const fs = new MemoryFs();
+  const store = memoryStore([{ path: "/old.txt", kind: "file", mode: 0o644, data: bytes("x") }]);
+  await loadFiles(fs, store);
+  const mirror = mirrorFiles(fs, store, { quietMs: 1 });
+  fs.rm("/old.txt");
+  mirror.hostChanged(["/old.txt"]);
+  await mirror.flush();
+  assert.equal(store.map.has("/old.txt"), false);
+});
+
+test("saves page changes on its own after the quiet period", async () => {
+  const fs = new MemoryFs();
+  const store = memoryStore();
+  mirrorFiles(fs, store, { quietMs: 5 }).hostChanged(["/later.txt"]);
+  fs.writeFile("/later.txt", "l");
+  await tick(40);
+  assert.equal(store.map.has("/later.txt"), true);
+});
