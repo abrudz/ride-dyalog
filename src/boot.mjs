@@ -9,19 +9,20 @@ import { FILES_MOUNT } from "./guest.mjs";
 import { loadSnapshot as defaultLoadSnapshot } from "./snapshot.mjs";
 
 export function createRuntime({
-  sdk, assets, files, guest = defaultGuest, isolated = globalThis.crossOriginIsolated, cold = false,
+  sdk, assets, files, net, guest = defaultGuest, isolated = globalThis.crossOriginIsolated, cold = false,
   loadSnapshot = defaultLoadSnapshot, onStatus = () => {},
 }) {
   let started;
 
-  // Restore requires the same disks as when the snapshot was taken, and a file system for each
-  // mount path it had; the working folder is the page's (`files`).
+  // Restore requires the same disks as when the snapshot was taken, a file system for each mount
+  // path it had (the working folder is the page's `files`), and the same network device (`net`).
   const createVm = (extra) => sdk.createKernel({
     ...guest.guestOptions,
     worker: true,
     distro: assets.distro,
     disks: [{ kind: "http", url: assets.disk, readOnly: true, prefetch: false }],
     mounts: { [FILES_MOUNT]: files },
+    net,
     ...extra,
   });
 

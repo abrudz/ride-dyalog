@@ -22,6 +22,7 @@ const OVERLAY_STYLE = `<style>
     #rdboot h1 { font-size: 1.15em; margin: 0 0 0.6em; font-weight: 600; }
     #rdboot p { margin: 0 0 0.6em; }
     #rdboot progress { width: 100%; }
+    #rdboot #rdbootnet { margin: 0.6em 0 0; font-size: 12px; opacity: 0.7; }
     #rdboot pre { white-space: pre-wrap; max-height: 16em; overflow: auto; font-size: 12px; background: #f3f3f3; padding: 0.5em; }
     .rdnotice { position: fixed; bottom: 2.5em; z-index: 100000; max-width: 26em; padding: 0.8em 1em;
       background: #fff8d6; color: #222; border: 1px solid #c9b458; border-radius: 6px; font: 13px/1.4 system-ui, sans-serif;
@@ -45,6 +46,7 @@ const OVERLAY = `<div id="rdboot" role="status" aria-live="polite">
     <pre id="rdbootdetail" hidden></pre>
     <button id="rdbootrestart" type="button" hidden>Restart</button>
     <button id="rdbootclear" type="button" hidden>Clear saved files</button>
+    <p id="rdbootnet"></p>
   </div>
 </div>
 <div id="rdnote" class="rdnotice" role="status" hidden></div>

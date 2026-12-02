@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { attachInterpreter, connectRide, FILES_MOUNT, mountInterpreter, RIDE_PORT, startInterpreter, waitUntilIdle } from "../src/guest.mjs";
+import { attachInterpreter, connectRide, FILES_MOUNT, mountInterpreter, NET_OFF, netSpec, RIDE_PORT, startInterpreter, waitUntilIdle } from "../src/guest.mjs";
 
 function refused() {
   return Object.assign(new Error("connection refused"), { code: "ECONNREFUSED" });
@@ -184,4 +184,16 @@ test("gives up waiting for an idle interpreter after the deadline", async () => 
   let ticks = 0;
   const vm = fakeVm({ exec: () => ({ exitCode: 0, stdout: procSample("R", ticks += 100, true), stderr: "" }) });
   await assert.rejects(waitUntilIdle(vm, 42, { intervalMs: 1, quietSamples: 3, timeoutMs: 30 }), /idle/);
+});
+
+test("describes a network device with a fixed MAC address and the given Wisp server", () => {
+  const spec = netSpec("wss://wisp.example.org/");
+  assert.deepEqual(spec.backend, { kind: "wisp", servers: "wss://wisp.example.org/" });
+  assert.equal(spec.kind, "net");
+  assert.match(spec.mac, /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/);
+  assert.equal(netSpec("wss://other.example/").mac, spec.mac);
+});
+
+test("turns networking off with a Wisp server name that never resolves", () => {
+  assert.match(new URL(NET_OFF).hostname, /\.invalid$/);
 });

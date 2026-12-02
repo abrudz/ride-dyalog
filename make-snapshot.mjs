@@ -8,7 +8,7 @@ import { writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { serve } from "./serve.mjs";
-import { FILES_MOUNT, guestOptions, mountInterpreter, startInterpreter, waitUntilIdle } from "./src/guest.mjs";
+import { FILES_MOUNT, guestOptions, mountInterpreter, NET_OFF, netSpec, startInterpreter, waitUntilIdle } from "./src/guest.mjs";
 import { readManifest, writeManifest } from "./src/disk-publish.mjs";
 import { SNAPSHOT_FILE } from "./src/snapshot.mjs";
 
@@ -25,6 +25,8 @@ try {
     disks: [{ kind: "http", url: url + images.disk, readOnly: true, prefetch: false }],
     // The page mounts the user's saved files here; the snapshot records an empty folder.
     mounts: { [FILES_MOUNT]: new MemoryFs() },
+    // The page restores onto the same network device with the Wisp server it chooses.
+    net: netSpec(NET_OFF),
   });
   await mountInterpreter(vm);
   const interpreter = await startInterpreter(vm);

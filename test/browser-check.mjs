@@ -12,6 +12,7 @@ import { readdir, readFile, utimes } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { serve } from "../serve.mjs";
+import { wispServer } from "./wisp-server.mjs";
 
 const pages = process.argv.includes("--pages");
 const cold = process.argv.includes("--cold");
@@ -21,7 +22,8 @@ const TIMEOUT_MS = 300_000;
 // - Chrome disallows unload handlers by default and reports the ones RIDE's bundled jQuery and
 //   GoldenLayout register; nothing on the page depends on them.
 // - A missing favicon request.
-const KNOWN_NOISE = [/Permissions policy violation: unload is not allowed/, /favicon/];
+// - The unkernel SDK reports opening its Wisp connection on the console's error level.
+const KNOWN_NOISE = [/Permissions policy violation: unload is not allowed/, /favicon/, /\[net\] wisp connected: /];
 
 const { server, url } = await serve({ port: 0, pages });
 const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
@@ -123,6 +125,10 @@ try {
   await page.goto(url + (cold ? "?cold" : ""));
   await ready(page);
   console.log(`browser-check: interpreter ready after ${elapsed()}`);
+  const start = await page.evaluate(() => document.documentElement.dataset.rdStart);
+  if (start !== (cold ? "cold" : "warm")) throw new Error(`The interpreter started ${start}, expected ${cold ? "cold" : "warm"}`);
+  const netLabel = await page.evaluate(() => document.getElementById("rdbootnet")?.textContent);
+  if (netLabel !== "Network via freewisp.org") throw new Error(`The loading popup says ${JSON.stringify(netLabel)} about the network`);
 
   await enter(page, "1+1");
   await until(page, () => /^2$/m.test(D.ide.wins[0].me.getValue()), "1+1 to print 2");
@@ -182,6 +188,23 @@ try {
   if (!/another tab/i.test(note)) throw new Error(`A second tab did not say that it does not save files (${JSON.stringify(note)})`);
   await second.close();
   console.log(`browser-check: a second tab does not save files after ${elapsed()}`);
+
+  // Network: the guest's connections go through the Wisp server given with ?wisp=. A local one
+  // routes every host name to this test's own server.
+  const wisp = await wispServer({ route: () => ({ host: "127.0.0.1", port: server.address().port }) });
+  try {
+    const target = `http://wisp-check.test/${pages ? "ride-dyalog/" : ""}licences/dyalog.txt`;
+    await page.goto(`${url}?wisp=${encodeURIComponent(wisp.url)}${cold ? "&cold" : ""}`);
+    await ready(page);
+    const label = await page.evaluate(() => document.getElementById("rdbootnet").textContent);
+    if (label !== "Network via 127.0.0.1") throw new Error(`With ?wisp= the loading popup says ${JSON.stringify(label)}`);
+    await run(page, `⎕SH 'curl -sS -m 20 -H "Host: 127.0.0.1:${server.address().port}" -o /dev/null -w "%{http_code}" ${target}'`);
+    await until(page, () => /^200$/m.test(D.ide.wins[0].me.getValue()), "curl through the Wisp server to answer 200");
+    if (!wisp.connections.some((c) => c === "wisp-check.test:80")) throw new Error(`The Wisp server saw ${JSON.stringify(wisp.connections)}`);
+    console.log(`browser-check: network through a Wisp server after ${elapsed()}`);
+  } finally {
+    wisp.close();
+  }
 
   // Ways to start over. Each reload of a cold start boots for half a minute, so only warm starts.
   if (!cold) {

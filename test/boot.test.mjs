@@ -207,3 +207,13 @@ test("mounts the page's files folder in the VM on a restore", async () => {
   await r.start();
   assert.equal(f.sdk.restoreOptions.mounts["/home/user/files"], files);
 });
+
+test("gives the VM the page's network device on a cold boot and on a restore", async () => {
+  const net = { kind: "net", mac: "52:54:00:00:00:01", backend: { kind: "wisp", servers: "wss://w.example/" } };
+  const cold = fakes();
+  await runtime(cold, { net }).r.start();
+  assert.equal(cold.sdk.options.net, net);
+  const warm = fakes();
+  await warmRuntime(warm, { net }).r.start();
+  assert.equal(warm.sdk.restoreOptions.net, net);
+});
