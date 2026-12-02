@@ -9,7 +9,7 @@ The VM has no network, so `curl`, Conga, `HttpCommand` and `]get` fail. Browsers
 - Default proxy: `wss://wisp.freewisp.org/`, a free public Wisp server run by an individual (limits: TCP to ports 22, 80, 443, 8080 and 8443, by hostname; 15 sessions and 50 GiB a day per IP address; 2 hours and 2 GiB per session; DNS through Cloudflare's family filter). On by default.
 - `?wisp=wss://...` uses another server; `?wisp=off` turns networking off.
 - The loading popup says "Network via freewisp.org" (or the chosen server's host, or "Network off").
-- `HttpCommand` is bundled in the interpreter disk, pinned with its hash: Dyalog 21's Linux package does not include it, and `]get` needs it.
+- The interpreter starts through `mapl`, the package's launcher, so that `HttpCommand` (in the package's `Library/Conga`) is found by `]load` and `]get`, and the standard user configuration applies.
 
 ## Verified
 
@@ -27,13 +27,14 @@ The VM has no network, so `curl`, Conga, `HttpCommand` and `]get` fail. Browsers
 - `networkMode(search)` returns `{ servers, label }`: default freewisp.org, `?wisp=off`, or a `ws:`/`wss:` URL; anything else falls back to the default.
 - The overlay shows `label` in a small line.
 
-### HttpCommand (`prepare-guest.sh`)
-- Downloads a pinned `HttpCommand.dyalog` release, checks its SHA-256, and places it where `]load HttpCommand` and `]get` find it.
+### Standard launcher (`prepare-guest.sh`, `src/guest.mjs`)
+- The package includes `HttpCommand` 5.11.1 in `[DYALOG]/Library/Conga`, but SALT searches only `[DYALOG]/SALT` unless `mapl` has created `~/.dyalog/SALT.21.0.settings` (source folders `.:[DYALOG]/Library/Core:[DYALOG]/Library/Conga:[DYALOG]/SALT`). `mapl` also creates the user configuration files (`TRACE_ON_ERROR`, `WSPATH`, session log) and sets the language bar file and `AUTO_PW`.
+- The disk image gains `mapl`, `dyalog.dcfg.template`, `dyalog.ver.dcfg.template` and `languagebar.json`; the launch runs `mapl` instead of the interpreter binary.
 
 ## Verification
 - Unit tests: `networkMode`, `netSpec`, the runtime passing `net` on both paths, the overlay line.
 - Browser check: a local Wisp server (test only) routes the guest's connections to the local test server; `?wisp=ws://127.0.0.1:<port>/` makes `curl` inside the guest fetch a page through it, and the overlay names the server.
-- Smoke test: `]load HttpCommand` works without a network.
+- Unit test: the launch runs `mapl`. Smoke test: `]load HttpCommand` defines `HttpCommand` without a network.
 - Existing checks pass.
 
 ## Documentation
