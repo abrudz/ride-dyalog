@@ -6,6 +6,7 @@ import { createRuntime } from "./boot.mjs";
 import { openFileStore } from "./file-store-idb.mjs";
 import { loadFiles, mirrorFiles } from "./files.mjs";
 import { createFilesPanel } from "./files-panel.mjs";
+import { filesNote } from "./files-note.mjs";
 import { createLocalFolders } from "./local-folders.mjs";
 import { addFilesMenu } from "./ride-menu.mjs";
 import { filesMode, withoutParameters, withoutReset } from "./files-mode.mjs";
@@ -76,15 +77,7 @@ const assets = await loadManifest(site).catch((error) => {
 // The working folder (Dyalog's current directory) is kept in IndexedDB. One tab saves it: the
 // one holding the lock. A reload's new page waits briefly for the old page to release it.
 const files = new sdk.MemoryFs();
-const fileNote = el("rdnote");
-// A message about the files; one that needs no action (`seconds`) goes away by itself.
-let noteTimer;
-const say = (text, seconds) => {
-  fileNote.textContent = text;
-  fileNote.hidden = false;
-  clearTimeout(noteTimer);
-  if (seconds) noteTimer = setTimeout(() => { fileNote.hidden = true; }, seconds * 1000);
-};
+const say = filesNote(el("rdnote"));
 function holdFilesLock() {
   if (!navigator.locks) return Promise.resolve(true);
   return new Promise((resolve) => {
