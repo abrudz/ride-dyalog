@@ -6,7 +6,8 @@
 // The store: getAll() resolves to every record; apply({ puts, deletes }) removes each deleted path
 // with everything under it, then writes the puts, as one transaction.
 //
-// MemoryFs reports only the guest's changes, so loading files from the store is not saved back.
+// MemoryFs reports only the guest's changes, so loading files from the store is not saved back,
+// and the page reports its own changes with hostChanged.
 
 const depth = (path) => path.split("/").length;
 const child = (dir, name) => (dir === "/" ? `/${name}` : `${dir}/${name}`);
@@ -35,12 +36,16 @@ export function mirrorFiles(fs, store, { quietMs = 500, maxMs = 5000, onSaved = 
   let saved = false;
   let stopped = false;
 
-  const unsubscribe = fs.onChange((change) => {
-    dirty.set(change.path, dirty.get(change.path) ?? false);
-    if (change.type === "rename") dirty.set(change.to, true);
+  function schedule() {
     clearTimeout(quiet);
     quiet = setTimeout(flush, quietMs);
     deadline ??= setTimeout(flush, maxMs);
+  }
+
+  const unsubscribe = fs.onChange((change) => {
+    dirty.set(change.path, dirty.get(change.path) ?? false);
+    if (change.type === "rename") dirty.set(change.to, true);
+    schedule();
   });
 
   function collect(path, tree, puts) {
@@ -89,6 +94,13 @@ export function mirrorFiles(fs, store, { quietMs = 500, maxMs = 5000, onSaved = 
   // Unsaved changes are dropped: stopping comes before clearing the store.
   return {
     flush,
+    // Changes the page made through MemoryFs's host methods, which onChange does not report;
+    // a directory is saved with everything under it.
+    hostChanged(paths) {
+      if (stopped) return;
+      for (const path of paths) dirty.set(path, true);
+      schedule();
+    },
     stop() {
       stopped = true;
       unsubscribe();

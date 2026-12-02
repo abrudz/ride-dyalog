@@ -5,6 +5,8 @@ import * as sdk from "./sdk/web.mjs";
 import { createRuntime } from "./boot.mjs";
 import { openFileStore } from "./file-store-idb.mjs";
 import { loadFiles, mirrorFiles } from "./files.mjs";
+import { createFilesPanel } from "./files-panel.mjs";
+import { addFilesMenu } from "./ride-menu.mjs";
 import { filesMode, withoutReset } from "./files-mode.mjs";
 import { netSpec } from "./guest.mjs";
 import { networkMode } from "./network-mode.mjs";
@@ -92,6 +94,8 @@ const mode = filesMode(location.search);
 const clearButton = el("rdbootclear");
 let clearFiles;
 let countFiles;
+// Changes the Files panel makes are saved like the guest's, when this tab keeps the files.
+let hostChanged = () => {};
 function offerClear(count) {
   clearButton.dataset.count = String(count);
   clearButton.textContent = `Clear saved files (${count})`;
@@ -142,6 +146,7 @@ async function keepFiles() {
     onSaved: () => navigator.storage?.persist?.().catch(() => {}),
     onError: (error) => say(`Saving your files failed (${error.message}).`),
   });
+  hostChanged = (paths) => mirror.hostChanged(paths);
   addEventListener("pagehide", () => mirror.flush());
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") mirror.flush();
@@ -198,6 +203,10 @@ window.WebSocket = class extends RideSocket {
     this.addEventListener("close", (event) => show({ state: "closed", detail: event.reason || undefined }));
   }
 };
+
+// "Files", first in RIDE's menu bar, opens the Files panel.
+const filesPanel = createFilesPanel({ fs: files, changed: (paths) => hostChanged(paths) });
+addFilesMenu(D, () => filesPanel.toggle());
 
 if (assets && await window.rideDyalogIsolation !== "reloading") {
   runtime.start().catch(() => {});

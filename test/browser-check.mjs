@@ -108,6 +108,20 @@ async function run(page, line) {
   await until(page, (count) => Number(document.documentElement.dataset.rdPrompts) > count, `"${line}" to finish`, before);
 }
 
+// Runs `line` until its output matches `pattern`: the guest sees the page's changes to the working
+// folder within about a second (9p metadata timeout), so a first answer may be stale.
+async function eventually(page, line, pattern, what, timeoutMs = 15_000) {
+  const deadline = performance.now() + timeoutMs;
+  for (;;) {
+    const before = await page.evaluate(() => D.ide.wins[0].me.getValue().length);
+    await run(page, line);
+    const output = await page.evaluate((from) => D.ide.wins[0].me.getValue().slice(from), before);
+    if (new RegExp(pattern.source, "m").test(output)) return;
+    if (performance.now() > deadline) throw new Error(`Timed out waiting for ${what}; the last answer was:\n${output}`);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+}
+
 // Waits until the page's IndexedDB store holds these paths of the working folder.
 async function saved(page, paths) {
   await until(page, async (wanted) => {
@@ -272,7 +286,7 @@ try {
     if (shifted < panelWidth) throw new Error(`RIDE was not laid out beside the panel (left ${shifted}, panel ${panelWidth})`);
 
     await page.setInputFiles("#rdfilesupload", { name: "uploaded.txt", mimeType: "text/plain", buffer: Buffer.from("from the page") });
-    await expectLine(page, "⊃⎕NGET 'uploaded.txt'", /^from the page$/, "the uploaded file in APL");
+    await eventually(page, "⊃⎕NGET 'uploaded.txt'", /^from the page$/, "the uploaded file in APL");
 
     await run(page, "(⊂'from apl') ⎕NPUT 'out.txt' 1");
     const row = page.locator('[data-path="/out.txt"]');
@@ -288,10 +302,10 @@ try {
 
     await row.locator(".rd-delete").click();
     await row.waitFor({ state: "detached" });
-    await expectLine(page, exists(["out.txt"]), /^ *0 *$/, "out.txt deleted from the panel");
+    await eventually(page, exists(["out.txt"]), /^ *0 *$/, "out.txt deleted from the panel");
 
     await page.setInputFiles("#rdfileszip", { name: "folder.zip", mimeType: "application/zip", buffer: archive });
-    await expectLine(page, exists(["out.txt", "uploaded.txt"]), /^ *1 1 *$/, "the folder restored from its zip");
+    await eventually(page, exists(["out.txt", "uploaded.txt"]), /^ *1 1 *$/, "the folder restored from its zip");
 
     const dropped = await page.evaluateHandle(() => {
       const transfer = new DataTransfer();
@@ -299,7 +313,7 @@ try {
       return transfer;
     });
     await page.dispatchEvent("#rdfiles", "drop", { dataTransfer: dropped });
-    await expectLine(page, "⊃⎕NGET 'dropped.txt'", /^dropped$/, "the dropped file in APL");
+    await eventually(page, "⊃⎕NGET 'dropped.txt'", /^dropped$/, "the dropped file in APL");
     console.log(`browser-check: the Files panel moves files in and out after ${elapsed()}`);
   }
 
