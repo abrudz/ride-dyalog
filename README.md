@@ -32,6 +32,7 @@ The interpreter can reach the internet: `curl`, Conga, `HttpCommand` and anythin
 - The proxy sees which hosts and ports you connect to, and the contents of unencrypted connections. HTTPS stays encrypted between the interpreter and the server.
 - freewisp.org allows TCP to ports 22, 80, 443, 8080 and 8443 only, by host name; resolves names through Cloudflare's family filter (adult and malware sites blocked); and limits each IP address to 15 sessions and 50 GiB a day, and each session to 2 hours and 2 GiB. Its policy forbids abuse.
 - `?wisp=wss://...` uses another Wisp server; `?wisp=off` turns networking off.
+- `HttpCommand` is available with `]load HttpCommand` or `]get HttpCommand`, for example `(HttpCommand.Get 'https://api.github.com/zen').Data`.
 
 ## Limits
 

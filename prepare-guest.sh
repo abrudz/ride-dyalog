@@ -33,8 +33,9 @@ download dyalog.deb "$dyalog_hash" \
 [[ $(dpkg-deb -f "$assets/dyalog.deb" Version) == "$dyalog" ]]
 
 # The interpreter, Conga (the RIDE server needs it), the session start-up code, SALT and user
-# commands, and the standard workspaces. GUI, .NET, the bundled RIDE app, help and samples have no
-# use in the guest and stay out.
+# commands, the libraries (HttpCommand among them), the standard workspaces, and mapl, the
+# launcher that sets up SALT's folders and the user configuration. GUI, .NET, the bundled RIDE
+# app, help and samples have no use in the guest and stay out.
 package_dir=./opt/mdyalog/21.0/64/unicode
 mkdir -p "$work/pkg" "$work/root"
 dpkg-deb --fsys-tarfile "$assets/dyalog.deb" |
@@ -44,11 +45,12 @@ dpkg-deb --fsys-tarfile "$assets/dyalog.deb" |
         "$package_dir/lib/dyalog64.so" \
         "$package_dir/StartupSession.aplf" "$package_dir/StartupSession" \
         "$package_dir/SALT" "$package_dir/Library" "$package_dir/aplunicd.ini" \
-        "$package_dir/ws"
+        "$package_dir/ws" "$package_dir/mapl" "$package_dir/dyalog.dcfg.template" \
+        "$package_dir/dyalog.ver.dcfg.template" "$package_dir/languagebar.json"
 cp -a -- "$work/pkg/$package_dir/." "$work/root/"
 cp -- "$work/pkg/$package_dir/LICENSE" "$assets/dyalog-LICENSE"
 chmod -R u=rwX,go=rX "$work/root"
-chmod 755 "$work/root/dyalog"
+chmod 755 "$work/root/dyalog" "$work/root/mapl"
 
 # Digest of files Dyalog does not read while starting, so the warm-start snapshot does not cache
 # them. The browser check has the guest compute the same digest, which proves the page reads the

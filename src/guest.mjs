@@ -39,10 +39,13 @@ export async function mountInterpreter(vm) {
 const LAUNCH = [
   "exec </dev/null >/dev/null 2>&1;",
   "tail -f /dev/null |",
-  `{ script -qfec "stty cols 80 rows 25; exec ${MOUNT}/dyalog" /dev/null; echo "[exit $?]"; } |`,
+  `{ script -qfec "stty cols 80 rows 25; exec ${MOUNT}/mapl" /dev/null; echo "[exit $?]"; } |`,
   `tail -c ${OUTPUT_KEPT} > ${EXIT_REPORT}`,
 ].join(" ");
 
+// mapl, the package's launcher, runs the interpreter as a desktop install does: it creates
+// ~/.dyalog's SALT settings (source folders including Library/Conga, where HttpCommand is) and
+// user configuration (tracer on errors, workspace path, session log) on first use.
 // The environment desktop RIDE sets when it starts an interpreter, plus the RIDE server.
 const ENVIRONMENT = {
   DYALOG: MOUNT, LD_LIBRARY_PATH: `${MOUNT}/lib`, ENABLE_CEF: "0", TERM: "xterm",
