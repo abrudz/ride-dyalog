@@ -23,7 +23,13 @@ const TIMEOUT_MS = 300_000;
 //   GoldenLayout register; nothing on the page depends on them.
 // - A missing favicon request.
 // - The unkernel SDK reports opening its Wisp connection on the console's error level.
-const KNOWN_NOISE = [/Permissions policy violation: unload is not allowed/, /favicon/, /\[net\] wisp connected: /];
+// - RIDE's debounced session decorations (se.js setGroupDecorations) read the first session line
+//   before checking that there is one, and throw when the session is being replaced; the session
+//   is unaffected.
+const KNOWN_NOISE = [
+  /Permissions policy violation: unload is not allowed/, /favicon/, /\[net\] wisp connected: /,
+  /reading 'type'\) at Se\.setGroupDecorations /,
+];
 
 const { server, url } = await serve({ port: 0, pages });
 const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
@@ -60,9 +66,22 @@ async function ready(page) {
 }
 
 // insertText, not typing: RIDE's autocompletion and prefix keys act on typed characters.
-// RIDE can still be applying the previous output when a line is typed, and the text is then
-// lost; the line is typed again until the session shows it, before Enter.
+// Resolves once the session text has not changed for `quietMs`: RIDE redraws the session for a
+// moment after a prompt appears.
+async function settled(page, quietMs = 300) {
+  let last = await page.evaluate(() => D.ide.wins[0].me.getValue());
+  for (const deadline = performance.now() + 10_000; performance.now() < deadline;) {
+    await new Promise((resolve) => setTimeout(resolve, quietMs));
+    const now = await page.evaluate(() => D.ide.wins[0].me.getValue());
+    if (now === last) return;
+    last = now;
+  }
+}
+
+// Typed text is lost while RIDE is still applying the previous output, so typing waits until the
+// session has settled, and the line is typed again until the session shows it, before Enter.
 async function enter(page, line) {
+  await settled(page);
   const typed = (text) => D.ide.wins[0].me.getValue().trimEnd().endsWith(text);
   for (let attempt = 0; ; attempt++) {
     await page.evaluate(() => D.ide.wins[0].focus());
@@ -114,7 +133,8 @@ try {
   const page = await context.newPage();
   // Confirmations (the clear button's) and RIDE's question before leaving a connected page.
   page.on("dialog", (dialog) => dialog.accept());
-  page.on("pageerror", (error) => problems.push(`page error: ${error.message}`));
+  // With the top stack frame, so that known faults can be told apart by where they happen.
+  page.on("pageerror", (error) => problems.push(`page error: ${error.message} ${(error.stack ?? "").split("\n")[1]?.trim() ?? ""}`));
   // The console reports failed loads without their URL; the response does not.
   page.context().on("response", (response) => {
     if (response.status() >= 400) problems.push(`HTTP ${response.status()}: ${response.url()}`);
