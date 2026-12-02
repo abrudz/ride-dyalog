@@ -55,6 +55,9 @@ const OVERLAY_STYLE = `<style>
     #rdfiles .rd-row button { border: none; background: none; color: inherit; cursor: pointer; padding: 0 0.2em; opacity: 0.7; }
     #rdfiles .rd-row button:hover { opacity: 1; }
     #rdfiles .rd-empty, #rdfiles .rd-hint { opacity: 0.6; padding: 0.3em; margin: 0; }
+    #rdlocal { border-top: 1px solid #ccc; padding-top: 0.5em; display: flex; flex-direction: column; gap: 0.3em; }
+    #rdlocal[hidden] { display: none; }
+    #rdlocal code { opacity: 0.7; font-size: 0.85em; }
     @media (prefers-color-scheme: dark) {
       #rdfiles { background: #252526; color: #ddd; border-color: #444; }
       #rdfiles .rd-tree { background: #1e1e1e; border-color: #444; }
@@ -89,6 +92,12 @@ const OVERLAY = `<div id="rdboot" role="status" aria-live="polite">
   </div>
   <div id="rdfilestree" class="rd-tree"></div>
   <p class="rd-hint">Drop files or folders here to upload them.</p>
+  <section id="rdlocal" hidden>
+    <strong>Folders on this computer</strong>
+    <p class="rd-hint">Read and written directly from APL, at /home/user/local.</p>
+    <div class="rd-actions"><button id="rdlocalopen" type="button">Open local folder</button></div>
+    <div id="rdlocallist"></div>
+  </section>
 </div>
 <div id="rdnote" class="rdnotice" role="status" hidden></div>
 <div id="rdupdate" class="rdnotice" role="status" hidden>

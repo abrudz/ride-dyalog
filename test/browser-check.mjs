@@ -336,6 +336,16 @@ try {
         return (await (await dir.getFileHandle("to-disk.txt")).getFile()).text();
       });
       if (written.trim() !== "from apl") throw new Error(`APL wrote ${JSON.stringify(written)} to the local folder`);
+      await run(page, "lcvar←⍳5");
+      await expectLine(page, ")SAVE /home/user/local/local-check/lc", /lc\.dws ⍝? *saved/, "a workspace saved to the local folder");
+      const saved = await page.evaluate(async () => {
+        const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle("local-check");
+        return (await (await dir.getFileHandle("lc.dws")).getFile()).size;
+      });
+      if (!(saved > 1000)) throw new Error(`The workspace in the local folder has ${saved} bytes`);
+      await run(page, ")CLEAR");
+      await run(page, ")LOAD /home/user/local/local-check/lc");
+      await expectLine(page, "+/lcvar", /^15$/, "the workspace loaded back from the local folder");
       console.log(`browser-check: a local folder is read and written from APL after ${elapsed()}`);
     }
   }

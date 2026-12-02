@@ -88,7 +88,13 @@ export function createRuntime({
     return guest.connectRide(vm, { exited, timeoutMs: 120_000 });
   }
 
-  return { start, connect };
+  // A host file system mounted in the running VM (a folder on the user's disk).
+  async function mount(path, fs) {
+    const { vm } = await start();
+    return vm.mount(path, fs);
+  }
+
+  return { start, connect, mount };
 }
 
 function describeExit({ exitCode, output }) {
