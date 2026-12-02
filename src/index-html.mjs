@@ -13,6 +13,8 @@ const CSP = "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; worker-src 's
 // replaced window.WebSocket, whichever of Monaco and the module finishes loading first.
 const GATE = "<script>D.mop = Promise.all([D.mop, new Promise((resolve) => { window.rideDyalogShimReady = resolve; })]).then(([monaco]) => monaco);</script>";
 
+const FILES_WIDTH = "280px";
+
 const OVERLAY_STYLE = `<style>
     #rdboot { position: fixed; inset: 0; z-index: 100000; display: flex; align-items: center; justify-content: center;
       background: rgba(20, 20, 20, 0.55); font: 14px/1.45 system-ui, sans-serif; }
@@ -31,10 +33,15 @@ const OVERLAY_STYLE = `<style>
     .rdnotice button { margin-top: 0.5em; }
     #rdupdate { right: 1em; }
     #rdnote { left: 1em; }
-    #rdfiles { position: fixed; left: 0; top: 72px; width: 280px; height: calc(100vh - 96px); z-index: 150;
+    /* The open Files panel spans the window's height at the left; RIDE (menu bar, language bar, IDE
+       area, status bar) moves to its right. RIDE positions its menu drop-downs under their items. */
+    #rdfiles { position: fixed; left: 0; top: 0; bottom: 0; width: ${FILES_WIDTH}; z-index: 150;
       display: flex; flex-direction: column; box-sizing: border-box; padding: 0.5em; gap: 0.5em;
       background: #f7f7f7; color: #222; border-right: 1px solid #ccc; font: 13px/1.4 system-ui, sans-serif; }
     #rdfiles[hidden] { display: none; }
+    .rd-files-open #ide, .rd-files-open #sb { left: ${FILES_WIDTH}; }
+    .rd-files-open .menu, .rd-files-open #lb { margin-left: ${FILES_WIDTH}; }
+    .rd-files-open #rdnote { left: calc(${FILES_WIDTH} + 1em); }
     /* RIDE floats its top-level submenus; "Files" is a top-level item without one (ride-menu.mjs). */
     .menu > a { float: left; padding: 0 5px; border: solid transparent 1px; }
     #rdfiles button, #rdfiles label { text-transform: none; letter-spacing: normal; min-width: 0; height: auto; margin: 0; }
@@ -44,8 +51,12 @@ const OVERLAY_STYLE = `<style>
     #rdfiles header strong { font-size: 1.1em; }
     #rdfiles header code { opacity: 0.7; flex: 1; overflow: hidden; text-overflow: ellipsis; }
     #rdfiles .rd-actions { display: flex; flex-wrap: wrap; gap: 0.3em; }
-    #rdfiles .rd-actions label, #rdfiles .rd-actions button { font: inherit; padding: 0.15em 0.5em; border: 1px solid #aaa;
+    #rdfiles .rd-actions label, #rdfiles .rd-actions button, #rdfiles .rd-import button { font: inherit; padding: 0.15em 0.5em; border: 1px solid #aaa;
       border-radius: 3px; background: #fff; color: inherit; cursor: pointer; }
+    #rdfiles .rd-import { display: flex; gap: 0.3em; }
+    #rdfiles .rd-import[hidden] { display: none; }
+    #rdfiles .rd-import input { flex: 1; min-width: 0; font: inherit; padding: 0.15em 0.3em; border: 1px solid #aaa;
+      border-radius: 3px; background: #fff; color: inherit; }
     #rdfiles .rd-tree { flex: 1; overflow: auto; border: 1px solid #ddd; background: #fff; }
     #rdfiles .rd-row { display: flex; align-items: center; gap: 0.3em; padding: 0.1em 0.3em; white-space: nowrap; }
     #rdfiles .rd-row:hover { background: #eef3fb; }
@@ -61,7 +72,8 @@ const OVERLAY_STYLE = `<style>
     @media (prefers-color-scheme: dark) {
       #rdfiles { background: #252526; color: #ddd; border-color: #444; }
       #rdfiles .rd-tree { background: #1e1e1e; border-color: #444; }
-      #rdfiles .rd-actions label, #rdfiles .rd-actions button { background: #333; border-color: #555; }
+      #rdfiles .rd-actions label, #rdfiles .rd-actions button, #rdfiles .rd-import button, #rdfiles .rd-import input {
+        background: #333; border-color: #555; }
       #rdfiles .rd-row:hover { background: #2a2d2e; }
     }
     @media (prefers-color-scheme: dark) {
@@ -87,9 +99,14 @@ const OVERLAY = `<div id="rdboot" role="status" aria-live="polite">
   <div class="rd-actions">
     <label>Upload files<input id="rdfilesupload" type="file" multiple hidden></label>
     <label>Upload folder<input id="rdfilesfolder" type="file" webkitdirectory hidden></label>
-    <label>Upload zip and extract<input id="rdfileszip" type="file" accept=".zip,application/zip" hidden></label>
-    <button id="rdfilesdownloadall" type="button">Download all as zip</button>
+    <label>Upload zip<input id="rdfileszip" type="file" accept=".zip,application/zip" hidden></label>
+    <button id="rdfilesimport" type="button">Import from URL</button>
+    <button id="rdfilesdownloadall" type="button">Download zip</button>
   </div>
+  <form id="rdfilesimportform" class="rd-import" hidden>
+    <input id="rdfilesurl" type="url" required placeholder="https://" aria-label="Link to a file or a zip">
+    <button type="submit">Import</button>
+  </form>
   <div id="rdfilestree" class="rd-tree"></div>
   <p class="rd-hint">Drop files or folders here to upload them.</p>
   <section id="rdlocal" hidden>

@@ -143,6 +143,37 @@ async function saved(page, paths) {
   }, `${paths.join(", ")} to be saved`, paths);
 }
 
+// While the Files panel is open it spans the window's height at the left, and RIDE's menu bar,
+// language bar, IDE area and status bar are laid out to its right. Closed, RIDE has the full width
+// again.
+async function besidePanel(page, open) {
+  const layout = await page.evaluate(() => {
+    const box = (selector) => {
+      const element = document.querySelector(selector);
+      return element && !element.hidden ? element.getBoundingClientRect().toJSON() : null;
+    };
+    return {
+      panel: box("#rdfiles"), menu: box(".menu"), ide: box("#ide"), lb: box("#lb"), sb: box("#sb"),
+      width: innerWidth, height: innerHeight,
+    };
+  });
+  const near = (a, b) => Math.abs(a - b) <= 1;
+  const { panel } = layout;
+  const faults = [];
+  if (open && (!panel || !near(panel.left, 0) || !near(panel.top, 0) || !near(panel.bottom, layout.height))) {
+    faults.push(`panel ${JSON.stringify(panel)}`);
+  }
+  if (!open && panel) faults.push(`panel ${JSON.stringify(panel)} still shown`);
+  const left = open ? panel?.right : 0;
+  for (const name of ["menu", "ide", "lb", "sb"]) {
+    const box = layout[name];
+    if (!box || !near(box.left, left) || !near(box.right, layout.width)) faults.push(`${name} ${JSON.stringify(box)}`);
+  }
+  if (faults.length) {
+    throw new Error(`RIDE was not laid out ${open ? "beside the open" : "without the closed"} Files panel: ${faults.join("; ")}`);
+  }
+}
+
 // Must match the digest prepare-guest.sh records in local/dyalog-check.sha256.
 const DISK_CHECK = "⎕SH 'cd /mnt && cat ws/*.dws SALT/spice/*.dyalog | sha256sum'";
 const expectedDigest = (await readFile(new URL("../local/dyalog-check.sha256", import.meta.url), "utf8")).trim();
@@ -285,9 +316,7 @@ try {
     // The Files panel, opened from RIDE's menu bar.
     await page.locator(".menu > a", { hasText: "Files" }).click();
     await page.locator("#rdfiles").waitFor({ state: "visible" });
-    const shifted = await page.evaluate(() => document.getElementById("ide").getBoundingClientRect().left);
-    const panelWidth = await page.evaluate(() => document.getElementById("rdfiles").getBoundingClientRect().width);
-    if (shifted < panelWidth) throw new Error(`RIDE was not laid out beside the panel (left ${shifted}, panel ${panelWidth})`);
+    await besidePanel(page, true);
 
     await page.setInputFiles("#rdfilesupload", { name: "uploaded.txt", mimeType: "text/plain", buffer: Buffer.from("from the page") });
     await eventually(page, "⊃⎕NGET 'uploaded.txt'", /^from the page$/, "the uploaded file in APL");
@@ -353,22 +382,49 @@ try {
       console.log(`browser-check: a local folder is read and written from APL after ${elapsed()}`);
     }
 
-    // ?import= puts a linked zip's files in the folder, then leaves the address. Links lead to other
-    // sites, so the zip comes from a second origin that allows cross-origin requests.
-    const zip = zipSync({ "imported/hello.txt": new TextEncoder().encode("imported") });
-    const zipServer = createServer((request, response) => {
-      response.writeHead(200, { "Content-Type": "application/zip", "Access-Control-Allow-Origin": "*" });
-      response.end(zip);
+    // Links lead to other sites, so linked files come from a second origin that allows
+    // cross-origin requests.
+    const linked = {
+      "/import-check.zip": ["application/zip", zipSync({ "imported/hello.txt": new TextEncoder().encode("imported") })],
+      "/bundle.zip": ["application/zip", zipSync({ "bundle/inside.txt": new TextEncoder().encode("bundled") })],
+      "/linked.txt": ["text/plain", "linked"],
+    };
+    const linkServer = createServer((request, response) => {
+      const [type, body] = linked[request.url] ?? ["text/plain", "not found"];
+      response.writeHead(linked[request.url] ? 200 : 404, { "Content-Type": type, "Access-Control-Allow-Origin": "*" });
+      response.end(body);
     });
-    await new Promise((resolve) => zipServer.listen(0, "127.0.0.1", resolve));
+    await new Promise((resolve) => linkServer.listen(0, "127.0.0.1", resolve));
+    const linkOrigin = `http://127.0.0.1:${linkServer.address().port}`;
     try {
-      const link = `http://127.0.0.1:${zipServer.address().port}/import-check.zip`;
-      await page.goto(`${url}?import=${encodeURIComponent(link)}`);
+      // Import from URL in the Files panel brings in a single file under its name and extracts a
+      // zip, while the session keeps running.
+      await run(page, "importcheck←42");
+      for (const [path, line, pattern] of [
+        ["/linked.txt", "⊃⎕NGET 'linked.txt'", /^linked$/],
+        ["/bundle.zip", "⊃⎕NGET 'bundle/inside.txt'", /^bundled$/],
+      ]) {
+        await page.click("#rdfilesimport");
+        await page.fill("#rdfilesurl", `${linkOrigin}${path}`);
+        await page.press("#rdfilesurl", "Enter");
+        await page.locator("#rdfilesimportform").waitFor({ state: "hidden" });
+        await page.locator(`[data-path="${path.endsWith(".zip") ? "/bundle/inside.txt" : path}"]`).waitFor();
+        await eventually(page, line, pattern, `${path} imported from the Files panel`);
+      }
+      await expectLine(page, "importcheck", /^42$/, "the session kept through Import from URL");
+      console.log(`browser-check: Import from URL brings a file and a zip's files in after ${elapsed()}`);
+
+      await page.click("#rdfilesclose");
+      await page.locator("#rdfiles").waitFor({ state: "hidden" });
+      await besidePanel(page, false);
+
+      // ?import= puts a linked zip's files in the folder, then leaves the address.
+      await page.goto(`${url}?import=${encodeURIComponent(`${linkOrigin}/import-check.zip`)}`);
       await ready(page);
       await eventually(page, "⊃⎕NGET 'imported/hello.txt'", /^imported$/, "the imported file in APL");
       if (/import/.test(await page.evaluate(() => location.search))) throw new Error("?import= stayed in the address");
     } finally {
-      zipServer.close();
+      linkServer.close();
     }
     console.log(`browser-check: ?import= brings a linked zip's files in after ${elapsed()}`);
   }
