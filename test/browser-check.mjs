@@ -580,8 +580,8 @@ try {
       await ready(page);
       await keepsLink("After a reload");
       await eventually(page, "⎕NEXISTS 'imported/hello.txt'", /^ *0 *$/, "the deleted file not imported again by a reload");
-      // Opening a link with ?import= imports it again.
-      await page.goto(`${importLink}&again`);
+      // Opening the link again imports it again.
+      await page.goto(importLink);
       await ready(page);
       await eventually(page, "⊃⎕NGET 'imported/hello.txt'", /^imported$/, "the file imported again when a link is opened");
     } finally {
