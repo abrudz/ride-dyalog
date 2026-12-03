@@ -11,6 +11,7 @@ import { createLocalFolders } from "./local-folders.mjs";
 import { addFilesMenu } from "./ride-menu.mjs";
 import { filesMode, withoutParameters, withoutReset } from "./files-mode.mjs";
 import { importFromUrl } from "./import.mjs";
+import { scriptFromSearch, scriptLines, withScript } from "./script.mjs";
 import { netSpec } from "./guest.mjs";
 import { networkMode } from "./network-mode.mjs";
 import { readinessTracker } from "./readiness.mjs";
@@ -200,6 +201,32 @@ document.addEventListener("visibilitychange", () => {
 });
 setInterval(checkForUpdate, 5 * 60_000);
 
+// ?q= and the Files panel's Script box (script.mjs). Lines run as if typed: RIDE's session sends a
+// typed line with the six-space prompt before it and adds it to the input history; RIDE sends the
+// first line and queues the rest, sending each at the next prompt, and empties its queue after an
+// error. Lines given while the interpreter is busy join that queue.
+const scriptBox = el("rdscript");
+scriptBox.value = scriptFromSearch(location.search);
+let startScript = scriptBox.value;
+function runScript(text) {
+  const lines = scriptLines(text).map((line) => `      ${line}`);
+  if (!lines.length || !globalThis.D?.ide) return;
+  D.ide.wins[0].histAdd(lines);
+  if (D.ide.promptType === 0) D.ide.pending.push(...lines);
+  else D.ide.exec(lines, 0);
+}
+el("rdscriptrun").addEventListener("click", () => runScript(scriptBox.value));
+el("rdscriptpermalink").addEventListener("click", async () => {
+  const link = withScript(location.href, scriptBox.value);
+  history.replaceState(history.state, "", link);
+  try {
+    await navigator.clipboard.writeText(link);
+    say("Copied the link to the clipboard.", 5);
+  } catch (error) {
+    say(`Copying the link failed (${error.message}); it is in the address bar.`, 10);
+  }
+});
+
 const RideSocket = rideSocketClass(() => runtime.connect());
 window.WebSocket = class extends RideSocket {
   constructor(url) {
@@ -208,7 +235,11 @@ window.WebSocket = class extends RideSocket {
     // apply the session log before the overlay hands over the session.
     const observe = readinessTracker(() => {
       this.removeEventListener("message", onMessage);
-      setTimeout(() => show({ state: "ready" }), 100);
+      setTimeout(() => {
+        show({ state: "ready" });
+        runScript(startScript);
+        startScript = "";
+      }, 100);
     });
     const onMessage = (event) => observe(event.data);
     this.addEventListener("message", onMessage);

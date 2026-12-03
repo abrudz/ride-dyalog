@@ -15,6 +15,7 @@ import { unzipSync, zipSync } from "fflate";
 import { chromium } from "playwright-core";
 import { serve } from "../serve.mjs";
 import { wispServer } from "./wisp-server.mjs";
+import { scriptFromSearch } from "../src/script.mjs";
 
 const pages = process.argv.includes("--pages");
 const cold = process.argv.includes("--cold");
@@ -179,7 +180,8 @@ const DISK_CHECK = "⎕SH 'cd /mnt && cat ws/*.dws SALT/spice/*.dyalog | sha256s
 const expectedDigest = (await readFile(new URL("../local/dyalog-check.sha256", import.meta.url), "utf8")).trim();
 
 try {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  // The clipboard holds the Script box's permalink.
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, permissions: ["clipboard-read", "clipboard-write"] });
   const page = await context.newPage();
   // Confirmations (the clear button's) and RIDE's question before leaving a connected page.
   page.on("dialog", (dialog) => dialog.accept());
@@ -427,6 +429,31 @@ try {
       linkServer.close();
     }
     console.log(`browser-check: ?import= brings a linked zip's files in after ${elapsed()}`);
+
+    // ?q= runs its lines in the session once it is ready, as if typed; + is a plus sign.
+    await page.goto(`${url}?q=${encodeURIComponent("qcheck←2+3\nqcheck×10").replaceAll("%2B", "+")}`);
+    await ready(page);
+    await until(page, (source) => new RegExp(source, "m").test(D.ide.wins[0].me.getValue()), "the ?q= lines and their result",
+      /qcheck←2\+3\s+qcheck×10\s+^ *50 *$/.source);
+    console.log(`browser-check: ?q= runs its lines in the session after ${elapsed()}`);
+
+    // The Files panel's Script box holds the script; Run executes its lines, and Permalink puts it
+    // in the address and copies that to the clipboard.
+    await page.locator(".menu > a", { hasText: "Files" }).click();
+    const boxed = await page.inputValue("#rdscript");
+    if (boxed !== "qcheck←2+3\nqcheck×10") throw new Error(`The Script box holds ${JSON.stringify(boxed)}`);
+    const edited = "runcheck←⍳4\n\n+/runcheck×111";
+    await page.fill("#rdscript", edited);
+    await page.click("#rdscriptrun");
+    await until(page, () => /^ *1110 *$/m.test(D.ide.wins[0].me.getValue()), "the Script box's lines to run");
+    await page.click("#rdscriptpermalink");
+    await until(page, () => /copied/i.test(document.getElementById("rdnote").textContent), "the notice that the link was copied");
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    const address = await page.evaluate(() => location.href);
+    if (new URL(copied).href !== address || scriptFromSearch(new URL(address).search) !== edited || !copied.includes("⍳")) {
+      throw new Error(`Permalink copied ${JSON.stringify(copied)} with the address ${address}`);
+    }
+    console.log(`browser-check: the Script box runs and shares its script after ${elapsed()}`);
   }
 
   const unexpected = problems.filter((p) => !KNOWN_NOISE.some((noise) => noise.test(p)));

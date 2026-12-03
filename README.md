@@ -10,6 +10,8 @@ The session, editor, tracer, language bar and user commands work as in desktop R
 
 Open the page and wait for the overlay to disappear. A first visit downloads about 33 MiB before the session is ready (RIDE, the VM, and a snapshot of the VM taken with Dyalog idle at its prompt), and the session is usable in a few seconds. More of the Linux and Dyalog disks is fetched on demand as APL uses them.
 
+`?q=<script>` runs APL once the session is ready: each line (lines are separated by `%0A`) is executed in the session as if typed, at the next prompt, and an error stops the remaining lines. `+` is a plus sign; write a space as `%20`. For example, `https://abrudz.github.io/ride-dyalog/?q=a←2+3%0Aa×⍳10`. The Script box at the bottom of the Files panel holds the script: Run executes its lines, and Permalink puts it in the address and copies the link to the clipboard. The box shows APL in RIDE's font, but RIDE's keyboard (the prefix key and the language bar) types into the session and editors, not into the box.
+
 `?cold` in the address skips the snapshot and boots Linux and Dyalog from scratch, which takes about 25 seconds on a fast desktop. The page also falls back to a cold boot when the snapshot cannot be used.
 
 Browsers: the VM needs WebAssembly JSPI (Chrome and Edge 137 or later, Firefox 153 or later, Safari 27 or later) and a cross-origin isolated page. The automated checks run in Chrome. On GitHub Pages a service worker provides the isolation, at the cost of one automatic reload on the first visit.
@@ -108,6 +110,7 @@ Versions are pinned in one place each: RIDE in `ride.ref` (a dyalog/ride tag), D
 | `src/files-panel.mjs`, `src/folder-ops.mjs`, `src/ride-menu.mjs` | The Files panel, its folder operations (zip with fflate), and its item in RIDE's menu bar |
 | `src/files.mjs`, `src/file-store-idb.mjs` | The working folder: loading it, mirroring the guest's changes, and the IndexedDB store |
 | `src/files-mode.mjs`, `src/import.mjs` | The working folder's address options (`?reset`, `?transient`, `?import=`) and importing from a link |
+| `src/script.mjs` | `?q=` scripts: reading them from the address, their lines, and permalinks |
 | `src/index-html.mjs`, `src/notices.mjs`, `src/site-check.mjs` | Build-time: RIDE page edits, third-party notices, site check |
 | `src/ride-session.mjs` | Minimal RIDE client for the smoke test |
 | `src/sw.js`, `src/sw-register.js` | Cross-origin isolation on hosts without header control |
