@@ -48,6 +48,7 @@ An HTTP server running in the VM, such as [Jarvis](https://github.com/Dyalog/Jar
 
 - Plain HTTP only, from tabs of the same browser and site; other sites and programs outside the browser cannot reach it.
 - The RIDE tab must stay open. With several open, the most recently focused one whose VM has a server on the port answers.
+- A Conga server in an APL thread of the session, such as Jarvis, handles network events only when the interpreter receives a RIDE message. While a request from another tab is pending, the RIDE tab therefore asks the interpreter for its SI stack every 100 ms. Requests from inside the VM (for example `curl` started with `⎕SH`) get no such help, and are answered when the session next does something.
 - Answers arrive whole, not streamed, so server-sent events and long polling do not work.
 - Links in served pages that start with `/` leave `port/<n>/`; relative links stay under it. Redirects the server sends to `/...` or to its own `http://localhost:<n>` address are mapped under it.
 
