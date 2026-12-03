@@ -1,7 +1,7 @@
-// Folders on the user's disk in the Files panel, where the browser has the File System Access API
-// (showDirectoryPicker): each chosen folder is mounted at /home/user/local/<name> (local-fs.mjs).
-// Their handles are kept in IndexedDB so a later visit can mount them again; browsers ask the user
-// to confirm access each visit, which needs a click.
+// The Local folders section of the Files panel: folders on the user's disk, where the browser has
+// the File System Access API (showDirectoryPicker). Each chosen folder is mounted at
+// /home/user/local/<name> (local-fs.mjs). Their handles are kept in IndexedDB so a later visit can
+// mount them again; browsers ask the user to confirm access each visit, which needs a click.
 import { LocalFs } from "./local-fs.mjs";
 
 export const LOCAL_ROOT = "/home/user/local";
@@ -69,9 +69,10 @@ export function createLocalFolders({ mount, onError = (error) => alert(error.mes
       const row = document.createElement("div");
       row.className = "rd-row";
       row.dataset.local = path;
+      // The name APL uses under /home/user/local, which the section's heading shows.
+      const name = path.slice(LOCAL_ROOT.length + 1);
       row.append(
-        Object.assign(document.createElement("span"), { className: "rd-name", textContent: handle.name, title: path }),
-        Object.assign(document.createElement("code"), { textContent: path }),
+        Object.assign(document.createElement("span"), { className: "rd-name", textContent: name, title: `${path} (${handle.name})` }),
         button("Disconnect", `Unmount ${path}`, async () => {
           await active.unmount();
           mounted.delete(path);
@@ -94,6 +95,7 @@ export function createLocalFolders({ mount, onError = (error) => alert(error.mes
       );
       rows.push(row);
     }
+    if (!rows.length) rows.push(Object.assign(document.createElement("p"), { className: "rd-empty", textContent: "No local folders added." }));
     list.replaceChildren(...rows);
   }
 

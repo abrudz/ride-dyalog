@@ -175,8 +175,9 @@ async function besidePanel(page, open) {
   }
 }
 
-// Every shown button in the Files panel but its close button (file pickers are labels) looks like Download
-// zip, the lists' buttons included; the local folders are listed like the files; and the drop hint
+// Every shown button in the Files panel but its close button (file pickers are labels) looks like
+// Download zip, the lists' buttons included; the sections' headings have the panel's text colour
+// (RIDE's themes colour labels); the local folders are listed like the files; and the drop hint
 // sits inside the file list at its bottom edge.
 async function panelLooks(page) {
   const faults = await page.evaluate(() => {
@@ -186,6 +187,10 @@ async function panelLooks(page) {
     const found = [...document.querySelectorAll("#rdfiles button:not(#rdfilesclose), #rdfiles .rd-actions label")]
       .filter((element) => element.offsetParent && style(element, BUTTON) !== reference)
       .map((element) => `button ${JSON.stringify(element.textContent.trim())}: ${style(element, BUTTON)} rather than ${reference}`);
+    const text = getComputedStyle(document.getElementById("rdfiles")).color;
+    for (const heading of document.querySelectorAll("#rdfiles .rd-heading > strong, #rdfiles .rd-heading > label")) {
+      if (heading.offsetParent && getComputedStyle(heading).color !== text) found.push(`heading ${heading.textContent}: ${getComputedStyle(heading).color} rather than ${text}`);
+    }
     const LIST = ["borderTopStyle", "borderTopWidth", "borderTopColor", "backgroundColor"];
     const files = document.getElementById("rdfilestree");
     const local = document.getElementById("rdlocallist");

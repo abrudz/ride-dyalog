@@ -36,7 +36,7 @@ const OVERLAY_STYLE = `<style>
     /* The open Files panel spans the window's height at the left; RIDE (menu bar, language bar, IDE
        area, status bar) moves to its right. RIDE positions its menu drop-downs under their items. */
     #rdfiles { position: fixed; left: 0; top: 0; bottom: 0; width: ${FILES_WIDTH}; z-index: 150;
-      display: flex; flex-direction: column; box-sizing: border-box; padding: 0.5em; gap: 0.5em;
+      display: flex; flex-direction: column; box-sizing: border-box; padding: 0.5em; gap: 0.5em; overflow-y: auto;
       background: #f7f7f7; color: #222; border-right: 1px solid #ccc; font: 13px/1.4 system-ui, sans-serif; }
     #rdfiles[hidden] { display: none; }
     .rd-files-open #ide, .rd-files-open #sb { left: ${FILES_WIDTH}; }
@@ -45,39 +45,44 @@ const OVERLAY_STYLE = `<style>
     /* RIDE floats its top-level submenus; "Files" is a top-level item without one (ride-menu.mjs). */
     .menu > a { float: left; padding: 0 5px; border: solid transparent 1px; }
     #rdfiles button, #rdfiles label { text-transform: none; letter-spacing: normal; min-width: 0; height: auto; margin: 0; }
-    #rdfiles header button { border: none; background: none; color: inherit; font-size: 1.2em; cursor: pointer; padding: 0 0.3em; }
     #rdfiles.rd-dropping { outline: 2px dashed #4a7bd1; outline-offset: -4px; }
-    #rdfiles header { display: flex; align-items: baseline; gap: 0.5em; }
-    #rdfiles header strong { font-size: 1.1em; }
-    #rdfiles header code { opacity: 0.7; flex: 1; overflow: hidden; text-overflow: ellipsis; }
+    #rdfiles header { display: flex; align-items: baseline; justify-content: space-between; }
+    #rdfiles header strong { font-size: 1.2em; }
+    #rdfiles header button { border: none; background: none; color: inherit; font-size: 1.2em; cursor: pointer; padding: 0 0.3em; }
+    #rdfiles section { border-top: 1px solid #ccc; padding-top: 0.5em; display: flex; flex-direction: column; gap: 0.3em; }
+    #rdfiles section[hidden] { display: none; }
+    #rdfiles .rd-heading { margin: 0; }
+    #rdfiles .rd-heading strong, #rdfiles .rd-heading label { font-weight: 600; color: inherit; }
+    #rdfiles .rd-heading span, #rdfiles .rd-heading code { opacity: 0.7; }
     #rdfiles .rd-actions { display: flex; flex-wrap: wrap; gap: 0.3em; }
-    #rdfiles .rd-actions label, #rdfiles .rd-actions button, #rdfiles .rd-import button { font: inherit; padding: 0.15em 0.5em; border: 1px solid #aaa;
+    /* Every button in the sections looks alike: file pickers (labels) and the lists' buttons too. */
+    #rdfiles section button, #rdfiles section .rd-actions label { font: inherit; padding: 0.15em 0.5em; border: 1px solid #aaa;
       border-radius: 3px; background: #fff; color: inherit; cursor: pointer; }
+    #rdfiles .rd-row button { padding: 0 0.4em; }
     #rdfiles .rd-import { display: flex; gap: 0.3em; }
-    #rdfiles .rd-import[hidden] { display: none; }
     #rdfiles .rd-import input { flex: 1; min-width: 0; font: inherit; padding: 0.15em 0.3em; border: 1px solid #aaa;
       border-radius: 3px; background: #fff; color: inherit; }
-    #rdfiles .rd-tree { flex: 1; overflow: auto; border: 1px solid #ddd; background: #fff; }
+    /* Uploaded files takes the panel's spare height, for its list. */
+    #rdfiles .rd-uploaded { flex: 1; min-height: 14em; }
+    #rdfiles .rd-tree { overflow: auto; border: 1px solid #ddd; background: #fff; }
+    #rdfilestree { flex: 1; display: flex; flex-direction: column; }
+    #rdlocallist { max-height: 10em; }
     #rdfiles .rd-row { display: flex; align-items: center; gap: 0.3em; padding: 0.1em 0.3em; white-space: nowrap; }
     #rdfiles .rd-row:hover { background: #eef3fb; }
     #rdfiles .rd-name { flex: 1; overflow: hidden; text-overflow: ellipsis; }
     #rdfiles .rd-dir > .rd-name { font-weight: 600; }
     #rdfiles .rd-size { opacity: 0.6; font-size: 0.9em; }
-    #rdfiles .rd-row button { border: none; background: none; color: inherit; cursor: pointer; padding: 0 0.2em; opacity: 0.7; }
-    #rdfiles .rd-row button:hover { opacity: 1; }
-    #rdfiles .rd-empty, #rdfiles .rd-hint { opacity: 0.6; padding: 0.3em; margin: 0; }
-    #rdlocal, #rdfiles .rd-script { border-top: 1px solid #ccc; padding-top: 0.5em; display: flex; flex-direction: column; gap: 0.3em; }
-    #rdfiles .rd-script label { font-weight: 600; }
+    #rdfiles .rd-empty { opacity: 0.6; padding: 0.3em; margin: 0; }
+    /* The drop hint follows the rows, at the list's bottom edge however far the list is scrolled. */
+    #rdfiles .rd-drop { margin: auto 0 0; padding: 0.3em; position: sticky; bottom: 0; background: inherit; color: #888; }
     #rdscript { font-family: apl, monospace; font-size: 15px; line-height: 1.3; box-sizing: border-box; width: 100%; min-height: 5em;
       resize: vertical; padding: 0.3em; border: 1px solid #aaa; border-radius: 3px; background: #fff; color: inherit;
       white-space: pre; overflow: auto; }
-    #rdlocal[hidden] { display: none; }
-    #rdlocal code { opacity: 0.7; font-size: 0.85em; }
     @media (prefers-color-scheme: dark) {
       #rdfiles { background: #252526; color: #ddd; border-color: #444; }
+      #rdfiles section { border-color: #444; }
       #rdfiles .rd-tree, #rdscript { background: #1e1e1e; border-color: #444; }
-      #rdfiles .rd-actions label, #rdfiles .rd-actions button, #rdfiles .rd-import button, #rdfiles .rd-import input {
-        background: #333; border-color: #555; }
+      #rdfiles section button, #rdfiles section .rd-actions label, #rdfiles .rd-import input { background: #333; border-color: #555; }
       #rdfiles .rd-row:hover { background: #2a2d2e; }
     }
     @media (prefers-color-scheme: dark) {
@@ -99,33 +104,33 @@ const OVERLAY = `<div id="rdboot" role="status" aria-live="polite">
   </div>
 </div>
 <div id="rdfiles" role="region" aria-label="Files" hidden>
-  <header><strong>Files</strong><code id="rdfileswhere">/home/user/files</code><button id="rdfilesclose" type="button" title="Close">×</button></header>
-  <div class="rd-actions">
-    <label>Upload files<input id="rdfilesupload" type="file" multiple hidden></label>
-    <label>Upload folder<input id="rdfilesfolder" type="file" webkitdirectory hidden></label>
-    <label>Upload zip<input id="rdfileszip" type="file" accept=".zip,application/zip" hidden></label>
-    <button id="rdfilesimport" type="button">Import from URL</button>
-    <button id="rdfilesdownloadall" type="button">Download zip</button>
-  </div>
-  <form id="rdfilesimportform" class="rd-import" hidden>
-    <input id="rdfilesurl" type="url" required placeholder="https://" aria-label="Link to a file or a zip">
-    <button type="submit">Import</button>
-  </form>
-  <div id="rdfilestree" class="rd-tree"></div>
-  <p class="rd-hint">Drop files or folders here to upload them.</p>
+  <header><strong>Files</strong><button id="rdfilesclose" type="button" title="Close">×</button></header>
   <section class="rd-script">
-    <label for="rdscript">Script</label>
+    <p class="rd-heading"><label for="rdscript">Script</label> <span>runs when its permalink is opened, and on Run</span></p>
     <textarea id="rdscript" rows="4" spellcheck="false" autocomplete="off" placeholder="APL lines to run"></textarea>
     <div class="rd-actions">
       <button id="rdscriptpermalink" type="button">Permalink</button>
       <button id="rdscriptrun" type="button">Run</button>
     </div>
   </section>
+  <section class="rd-uploaded">
+    <p class="rd-heading"><strong>Uploaded files</strong> <code id="rdfileswhere">/home/user/files</code></p>
+    <div class="rd-actions">
+      <label>Upload files<input id="rdfilesupload" type="file" multiple hidden></label>
+      <label>Upload folder<input id="rdfilesfolder" type="file" webkitdirectory hidden></label>
+      <label>Upload zip<input id="rdfileszip" type="file" accept=".zip,application/zip" hidden></label>
+    </div>
+    <form id="rdfilesimportform" class="rd-import">
+      <input id="rdfilesurl" type="url" required placeholder="https://" aria-label="Link to a file or a zip">
+      <button type="submit">Import from URL</button>
+    </form>
+    <div id="rdfilestree" class="rd-tree"><div id="rdfilesrows"></div><p class="rd-drop">Drop files or folders here to upload them.</p></div>
+    <div class="rd-actions"><button id="rdfilesdownloadall" type="button">Download zip</button></div>
+  </section>
   <section id="rdlocal" hidden>
-    <strong>Folders on this computer</strong>
-    <p class="rd-hint">Read and written directly from APL, at /home/user/local.</p>
-    <div class="rd-actions"><button id="rdlocalopen" type="button">Open local folder</button></div>
-    <div id="rdlocallist"></div>
+    <p class="rd-heading"><strong>Local folders</strong> <code>/home/user/local</code></p>
+    <div class="rd-actions"><button id="rdlocalopen" type="button">Add local folder</button></div>
+    <div id="rdlocallist" class="rd-tree"></div>
   </section>
 </div>
 <div id="rdnote" class="rdnotice" role="status" hidden></div>
