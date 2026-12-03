@@ -26,11 +26,11 @@ const message = el("rdbootmsg");
 const progress = el("rdbootprogress");
 const detail = el("rdbootdetail");
 const restart = el("rdbootrestart");
-// RIDE asks before the page is left while it is connected; these reloads are the user's choice.
-function reload() {
-  window.onbeforeunload = null;
-  location.reload();
-}
+// RIDE's beforeunload handler asks before a connected page is left, then disconnects. The
+// interpreter runs in this page and ends with it, and the working folder is saved when the page is
+// hidden, so there is nothing to confirm: RIDE's assignment of the handler has no effect.
+Object.defineProperty(window, "onbeforeunload", { configurable: true, get: () => null, set: () => {} });
+const reload = () => location.reload();
 restart.addEventListener("click", reload);
 
 const MESSAGES = {
