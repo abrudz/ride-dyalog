@@ -649,7 +649,7 @@ try {
       await page.fill("#rdscript", edited);
       await page.click("#rdscriptrun");
       await until(page, () => /^ *1110 *$/m.test(D.ide.wins[0].me.getValue()), "the Script box's lines to run");
-        // The box of links to import sits above the Script box, in the panel's font; Permalink and Run
+      // The box of links to import sits above the Script box, in the panel's font; Permalink and Run
       // follow on one line, at its start and its end.
       const panelFont = await page.evaluate(() => getComputedStyle(document.getElementById("rdfiles")).fontFamily);
       const [links, box, permalink, runButton] = await page.evaluate(() => ["rdscriptimport", "rdscript", "rdscriptpermalink", "rdscriptrun"]
