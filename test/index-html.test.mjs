@@ -195,6 +195,13 @@ test("follows the Local folders heading with their path, offers Add local folder
   assert.doesNotMatch(local, /rd-hint/);
 });
 
+test("puts an Import URL field between Permalink and Run, taking the row's spare width", () => {
+  const [script] = panelParts().sections;
+  assert.match(script,
+    /<button id="rdscriptpermalink" type="button">Permalink<\/button>\s*<input id="rdscriptimport" type="url" placeholder="Import URL"[^>]*>\s*<button id="rdscriptrun" type="button">Run<\/button>/);
+  assert.match(transformIndex(RIDE_INDEX), /#rdscriptimport\s*\{[^}]*flex:\s*1;[^}]*min-width:\s*0/);
+});
+
 test("adds a Script box in RIDE's APL font, with Permalink and Run, to the Files panel", () => {
   const html = transformIndex(RIDE_INDEX);
   const panel = filesPanel(html);
