@@ -35,13 +35,21 @@ function fakeVm({ exec, connect, processes = ["42"] } = {}) {
 
 const launch = (vm) => vm.calls.exec.find((c) => c.file === "setsid");
 
-test("mounts the interpreter disk, an erofs image, read-only as root", async () => {
+test("mounts the interpreter disk read-only as root", async () => {
   const vm = fakeVm();
   await mountInterpreter(vm);
   const [{ file, args, options }] = vm.calls.exec;
   assert.equal(file, "mount");
-  assert.deepEqual(args, ["-t", "erofs", "-o", "ro", "/dev/wdb", "/mnt"]);
+  assert.deepEqual(args, ["-o", "ro", "/dev/wdb", "/mnt"]);
   assert.equal(options.user, "root");
+});
+
+test("mounts the .NET disk, an erofs image, read-only as root at /mnt/dotnet, after the interpreter disk", async () => {
+  const vm = fakeVm();
+  await mountInterpreter(vm);
+  const mounts = vm.calls.exec.filter(({ file }) => file === "mount");
+  assert.deepEqual(mounts.map(({ args }) => args), [["-o", "ro", "/dev/wdb", "/mnt"], ["-t", "erofs", "-o", "ro", "/dev/wdc", "/mnt/dotnet"]]);
+  assert.equal(mounts[1].options.user, "root");
 });
 
 test("reports a failed mount with the guest's error text", async () => {
@@ -59,7 +67,7 @@ test("starts Dyalog serving RIDE on the guest loopback", async () => {
   assert.equal(options.env.LD_LIBRARY_PATH, "/mnt/lib");
 });
 
-test("starts Dyalog with the .NET runtime on the interpreter disk, without ICU", async () => {
+test("starts Dyalog with the .NET runtime of the .NET disk, without ICU", async () => {
   const vm = fakeVm();
   await startInterpreter(vm);
   const { env } = launch(vm).options;

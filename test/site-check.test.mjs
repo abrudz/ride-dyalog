@@ -5,7 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkSite } from "../src/site-check.mjs";
 
-const IMAGES = { distro: "disk/aaaa/debian.erofs", disk: "disk/bbbb/dyalog.ext4", snapshot: "disk/dyalog.snapshot.gz" };
+const IMAGES = {
+  distro: "disk/aaaa/debian.erofs", disk: "disk/bbbb/dyalog.ext4", dotnet: "disk/cccc/dotnet.erofs", snapshot: "disk/dyalog.snapshot.gz",
+};
 const FILES = [
   "index.html", ".nojekyll", "sw.js", "sw-register.js", "THIRD-PARTY-NOTICES.txt", "licences/dyalog.txt",
   "licences/dotnet.txt", "licences/dotnet-third-party-notices.txt", "rd/page.mjs", "rd/sdk/web.mjs", "rd/sdk/unkernel.wasm", ...Object.values(IMAGES),
@@ -37,7 +39,7 @@ test("reports each missing required file", () => withSite(async (root) => {
   assert.match(problems.join("\n"), /THIRD-PARTY-NOTICES\.txt/);
 }, { omit: ["sw.js", "THIRD-PARTY-NOTICES.txt"] }));
 
-test("reports missing licences of the .NET runtime on the interpreter disk", () => withSite(async (root) => {
+test("reports missing licences of the .NET runtime", () => withSite(async (root) => {
   const problems = (await checkSite(root)).join("\n");
   assert.match(problems, /licences\/dotnet\.txt/);
   assert.match(problems, /licences\/dotnet-third-party-notices\.txt/);
@@ -55,7 +57,11 @@ test("reports images the manifest lists but the site lacks", () => withSite(asyn
 
 test("reports a manifest without the distro, interpreter disk and snapshot", () => withSite(async (root) => {
   assert.match((await checkSite(root)).join("\n"), /manifest.*snapshot/);
-}, { manifest: { distro: IMAGES.distro, disk: IMAGES.disk } }));
+}, { manifest: { distro: IMAGES.distro, disk: IMAGES.disk, dotnet: IMAGES.dotnet } }));
+
+test("reports a manifest without the .NET disk", () => withSite(async (root) => {
+  assert.match((await checkSite(root)).join("\n"), /manifest.*dotnet/);
+}, { manifest: { distro: IMAGES.distro, disk: IMAGES.disk, snapshot: IMAGES.snapshot } }));
 
 test("reports a file over GitHub's 100 MB limit", () => withSite(async (root) => {
   const problems = await checkSite(root);
