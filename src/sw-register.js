@@ -1,8 +1,16 @@
-// Makes the page cross-origin isolated before the interpreter starts. When the host does not send
-// COOP/COEP (GitHub Pages), installs sw.js and reloads once under its control.
+// Installs sw.js, which relays other tabs' requests to servers in the guest, and makes the page
+// cross-origin isolated before the interpreter starts: when the host does not send COOP/COEP
+// (GitHub Pages), the page reloads once under sw.js, which adds them.
 // window.rideDyalogIsolation resolves to "reloading" (the page module must not start) or "proceed".
 window.rideDyalogIsolation = new Promise(function (resolve) {
-  if (window.crossOriginIsolated || !window.isSecureContext || !("serviceWorker" in navigator)) {
+  if (!window.isSecureContext || !("serviceWorker" in navigator)) {
+    resolve("proceed");
+    return;
+  }
+  if (window.crossOriginIsolated) {
+    navigator.serviceWorker.register("sw.js").catch(function (error) {
+      console.error("Service worker registration failed", error);
+    });
     resolve("proceed");
     return;
   }

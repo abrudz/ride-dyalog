@@ -42,6 +42,15 @@ The interpreter can reach the internet: `curl`, Conga, `HttpCommand` and anythin
 - `?wisp=wss://...` uses another Wisp server; `?wisp=off` turns networking off.
 - `HttpCommand` is available with `]load HttpCommand` or `]get HttpCommand`, for example `(HttpCommand.Get 'https://api.github.com/zen').Data`.
 
+## Servers in the interpreter's machine
+
+An HTTP server running in the VM, such as [Jarvis](https://github.com/Dyalog/Jarvis), can be reached from another tab of the same browser at `port/<n>/` under the site: for a server on port 8080, `https://abrudz.github.io/ride-dyalog/port/8080/`. The site's service worker hands each request to an open RIDE tab, which passes it to `http://localhost:8080/` inside its VM without going through the network. For example, after `https://abrudz.github.io/ride-dyalog/?q=⎕FIX'Jarvis.dyalog'%0AExec←%7B⌽⎕←⍵%7D%0Aj←⎕new%20Jarvis%0Aj.Start&import=https://github.com/Dyalog/Jarvis/blob/master/Source/Jarvis.dyalog`, another tab can run `fetch("https://abrudz.github.io/ride-dyalog/port/8080/Exec", { method: "POST", headers: { "Content-Type": "application/json" }, body: '"hello"' })`. The address the server prints for itself (such as `http://10.0.2.15:8080`) is not reachable from the browser.
+
+- Plain HTTP only, from tabs of the same browser and site; other sites and programs outside the browser cannot reach it.
+- The RIDE tab must stay open. With several open, the most recently focused one whose VM has a server on the port answers.
+- Answers arrive whole, not streamed, so server-sent events and long polling do not work.
+- Links in served pages that start with `/` leave `port/<n>/`; relative links stay under it. Redirects the server sends to `/...` or to its own `http://localhost:<n>` address are mapped under it.
+
 ## Limits
 
 - Only files in the working folder are kept; the workspace in memory is not. Save with `)SAVE` before reloading. Files written outside the folder are lost on reload. RIDE's preferences are kept in the browser's local storage.
@@ -113,7 +122,7 @@ Versions are pinned in one place each: RIDE in `ride.ref` (a dyalog/ride tag), D
 | `src/script.mjs`, `src/apl-input.mjs` | `?q=` scripts: reading them from the address, their lines, and permalinks; APL input in the Script box |
 | `src/index-html.mjs`, `src/notices.mjs`, `src/site-check.mjs` | Build-time: RIDE page edits, third-party notices, site check |
 | `src/ride-session.mjs` | Minimal RIDE client for the smoke test |
-| `src/sw.js`, `src/sw-register.js` | Cross-origin isolation on hosts without header control |
+| `src/sw.js`, `src/sw-register.js`, `src/relay.mjs` | Cross-origin isolation on hosts without header control; relaying other tabs' requests to servers in the VM |
 | `build.mjs`, `make-snapshot.mjs`, `serve.mjs`, `check-site.mjs`, `prepare-guest.sh` | Build, snapshot, local server, site check, guest image |
 | `.github/workflows/pages.yml` | Build, test and deploy to GitHub Pages |
 

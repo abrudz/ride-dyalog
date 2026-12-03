@@ -263,9 +263,12 @@ try {
   });
   // With the top stack frame, so that known faults can be told apart by where they happen.
   page.on("pageerror", (error) => problems.push(`page error: ${error.message} ${(error.stack ?? "").split("\n")[1]?.trim() ?? ""}`));
-  // The console reports failed loads without their URL; the response does not.
+  // The console reports failed loads without their URL; the response does not. The relay's answers
+  // (port/<n>/) are checked by the step that asks for them, which expects some 502s.
   page.context().on("response", (response) => {
-    if (response.status() >= 400) problems.push(`HTTP ${response.status()}: ${response.url()}`);
+    if (response.status() >= 400 && !/\/port\/\d+\//.test(new URL(response.url()).pathname)) {
+      problems.push(`HTTP ${response.status()}: ${response.url()}`);
+    }
   });
   page.on("console", (message) => {
     if (message.type() === "error") problems.push(`console error: ${message.text()}`);

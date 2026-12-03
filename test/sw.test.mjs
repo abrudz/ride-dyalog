@@ -20,7 +20,7 @@ function worker(upstream, tabs = []) {
     clients: {
       claim: async () => {},
       matchAll: async (options) => {
-        assert.deepEqual(options, { type: "window", includeUncontrolled: true });
+        assert.deepEqual({ ...options }, { type: "window", includeUncontrolled: true });
         return tabs;
       },
     },
