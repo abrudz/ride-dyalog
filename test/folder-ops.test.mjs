@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { unzipSync, zipSync } from "fflate";
 import { MemoryFs } from "unkernel/node";
-import { extractZip, isZip, listTree, removePath, writeDropped, writeFiles, zipPath } from "../src/folder-ops.mjs";
+import { extractZip, isZip, listTree, removeAll, removePath, writeDropped, writeFiles, zipPath } from "../src/folder-ops.mjs";
 
 const bytes = (text) => new TextEncoder().encode(text);
 const text = (data) => new TextDecoder().decode(data);
@@ -79,6 +79,22 @@ test("removes a file, or a folder with everything in it, and reports the path", 
   removePath(fs, "/x.txt", r.changed);
   assert.deepEqual(fs.list("/"), []);
   assert.deepEqual(r.calls, ["/d", "/x.txt"]);
+});
+
+test("removes everything in the folder and reports the paths at its top", () => {
+  const fs = new MemoryFs({ "x.txt": "x", d: { "y.txt": "y", e: { "z.txt": "z" } } });
+  const r = recorder();
+  removeAll(fs, r.changed);
+  assert.deepEqual(fs.list("/"), []);
+  assert.deepEqual(r.calls.sort(), ["/d", "/x.txt"]);
+});
+
+test("removes nothing from an empty folder", () => {
+  const fs = new MemoryFs();
+  const r = recorder();
+  removeAll(fs, r.changed);
+  assert.deepEqual(fs.list("/"), []);
+  assert.deepEqual(r.calls, []);
 });
 
 test("recognises a zip by its first bytes", () => {

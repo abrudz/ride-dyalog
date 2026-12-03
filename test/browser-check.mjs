@@ -208,6 +208,21 @@ async function panelLooks(page) {
   if (faults.length) throw new Error(`The Files panel's sections do not look as intended: ${faults.join("; ")}`);
 }
 
+// Clicking the element, or pressing `key` on it, copies `path` to the clipboard and says so; the
+// element shows a pointer.
+async function copiesPath(page, selector, path, key) {
+  await page.evaluate(() => navigator.clipboard.writeText(""));
+  const element = page.locator(selector);
+  const cursor = await element.evaluate((node) => getComputedStyle(node).cursor);
+  if (cursor !== "pointer") throw new Error(`${selector} shows the cursor ${cursor}`);
+  if (key) await element.press(key);
+  else await element.click();
+  await until(page, (text) => document.getElementById("rdnote").textContent.includes(text), `the notice that ${path} was copied`,
+    `Copied ${path} to the clipboard`);
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  if (copied !== path) throw new Error(`${selector} copied ${JSON.stringify(copied)}`);
+}
+
 // Must match the digest prepare-guest.sh records in local/dyalog-check.sha256.
 const DISK_CHECK = "⎕SH 'cd /mnt && cat ws/*.dws SALT/spice/*.dyalog | sha256sum'";
 const expectedDigest = (await readFile(new URL("../local/dyalog-check.sha256", import.meta.url), "utf8")).trim();
@@ -216,8 +231,12 @@ try {
   // The clipboard holds the Script box's permalink.
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, permissions: ["clipboard-read", "clipboard-write"] });
   const page = await context.newPage();
-  // Confirmations (the clear button's) and RIDE's question before leaving a connected page.
-  page.on("dialog", (dialog) => dialog.accept());
+  // Confirmations (the clear button's, Remove all's) and RIDE's question before leaving a connected page.
+  const dialogs = [];
+  page.on("dialog", (dialog) => {
+    dialogs.push(dialog.message());
+    dialog.accept();
+  });
   // With the top stack frame, so that known faults can be told apart by where they happen.
   page.on("pageerror", (error) => problems.push(`page error: ${error.message} ${(error.stack ?? "").split("\n")[1]?.trim() ?? ""}`));
   // The console reports failed loads without their URL; the response does not.
@@ -395,6 +414,12 @@ try {
     await expectLine(page, exists(["dropped.zip"]), /^ *0 *$/, "no dropped zip, only its contents");
     console.log(`browser-check: the Files panel moves files in and out after ${elapsed()}`);
 
+    // The working folder's path and the listed names copy their full paths in APL.
+    await copiesPath(page, "#rdfileswhere", "/home/user/files");
+    await copiesPath(page, '[data-path="/unzipped/inner.txt"] .rd-name', "/home/user/files/unzipped/inner.txt");
+    await copiesPath(page, '[data-path="/unzipped"] .rd-name', "/home/user/files/unzipped", "Enter");
+    console.log(`browser-check: the Files panel copies paths after ${elapsed()}`);
+
     // Folders on disk, where the browser has the File System Access API. A folder of the browser's
     // private file system has the same handle API and stands in for one the user picks.
     if (await page.evaluate(() => "showDirectoryPicker" in window)) {
@@ -412,6 +437,8 @@ try {
       const localText = await localRow.innerText();
       if (/\/home\/user\/local/.test(localText)) throw new Error(`The local folder is listed with its path: ${JSON.stringify(localText)}`);
       await panelLooks(page);
+      await copiesPath(page, "#rdlocalwhere", "/home/user/local", "Enter");
+      await copiesPath(page, '[data-local="/home/user/local/local-check"] .rd-name', "/home/user/local/local-check");
       await eventually(page, "⊃⎕NGET '/home/user/local/local-check/from-disk.txt'", /^on disk$/, "a local folder's file in APL");
       await run(page, "(⊂'from apl') ⎕NPUT '/home/user/local/local-check/to-disk.txt' 1");
       const written = await page.evaluate(async () => {
@@ -464,6 +491,16 @@ try {
       await expectLine(page, "importcheck", /^42$/, "the session kept through Import from URL");
       console.log(`browser-check: Import from URL brings a file and a zip's files in after ${elapsed()}`);
 
+      // Remove all empties the working folder after confirmation.
+      const asked = dialogs.length;
+      await page.click("#rdfilesremoveall");
+      await page.locator("#rdfilesrows .rd-empty").waitFor();
+      if (!dialogs.slice(asked).some((message) => /Remove everything in \/home\/user\/files\?/.test(message))) {
+        throw new Error(`Remove all asked ${JSON.stringify(dialogs.slice(asked))}`);
+      }
+      await eventually(page, "≢⊃⎕NINFO⍠1⊢'/home/user/files/*'", /^ *0 *$/, "an empty working folder after Remove all");
+      console.log(`browser-check: Remove all empties the working folder after ${elapsed()}`);
+
       await page.click("#rdfilesclose");
       await page.locator("#rdfiles").waitFor({ state: "hidden" });
       await besidePanel(page, false);
@@ -502,6 +539,22 @@ try {
       throw new Error(`Permalink copied ${JSON.stringify(copied)} with the address ${address}`);
     }
     console.log(`browser-check: the Script box runs and shares its script after ${elapsed()}`);
+
+    // The Script box takes APL input as the session does: RIDE's prefix key and a key give the
+    // key's glyph, the prefix and a space give the prefix, and the language bar types into the
+    // Script box while it has focus, leaving the session as it is.
+    const prefix = await page.evaluate(() => D.prf.prefixKey());
+    await page.fill("#rdscript", "");
+    await page.focus("#rdscript");
+    await page.keyboard.type(`${prefix}i${prefix} x`);
+    const session = await page.evaluate(() => D.ide.wins[0].me.getValue());
+    await page.locator("#lb b", { hasText: "⍴" }).click();
+    const [typed, focused, sessionAfter] = await page.evaluate(() => [document.getElementById("rdscript").value, document.activeElement?.id,
+      D.ide.wins[0].me.getValue()]);
+    if (typed !== `⍳${prefix}x⍴` || focused !== "rdscript" || sessionAfter !== session) {
+      throw new Error(`The Script box holds ${JSON.stringify(typed)}, the focus is on ${focused}, the session ${sessionAfter === session ? "kept" : "changed"}`);
+    }
+    console.log(`browser-check: the Script box takes APL input after ${elapsed()}`);
   }
 
   const unexpected = problems.filter((p) => !KNOWN_NOISE.some((noise) => noise.test(p)));

@@ -151,7 +151,7 @@ test("follows the Script heading with when the script runs", () => {
 
 test("follows the Uploaded files heading with the working folder's path", () => {
   const [, uploaded] = panelParts().sections;
-  assert.match(uploaded, /<p class="rd-heading"><strong>Uploaded files<\/strong> <code id="rdfileswhere">\/home\/user\/files<\/code><\/p>/);
+  assert.match(uploaded, /<p class="rd-heading"><strong>Uploaded files<\/strong> <code id="rdfileswhere"[^>]*>\/home\/user\/files<\/code><\/p>/);
 });
 
 test("shows the field for a link with an Import from URL button, and no button to show the field", () => {
@@ -162,16 +162,34 @@ test("shows the field for a link with an Import from URL button, and no button t
   assert.doesNotMatch(filesPanel(transformIndex(RIDE_INDEX)), /id="rdfilesimport"/);
 });
 
-test("orders Uploaded files as uploads, the link field, the file list with the drop hint inside it, then Download zip", () => {
+test("orders Uploaded files as uploads, the link field, the file list with the drop hint inside it, then Download zip and Remove all", () => {
   const [, uploaded] = panelParts().sections;
-  const order = ['id="rdfilesupload"', 'id="rdfilesimportform"', 'id="rdfilestree"', 'id="rdfilesdownloadall"'].map((s) => uploaded.indexOf(s));
+  const order = ['id="rdfilesupload"', 'id="rdfilesimportform"', 'id="rdfilestree"', 'id="rdfilesdownloadall"', 'id="rdfilesremoveall"']
+    .map((s) => uploaded.indexOf(s));
   assert.ok(order.every((index, i) => index >= 0 && (i === 0 || index > order[i - 1])), JSON.stringify(order));
   assert.match(uploaded, /<div id="rdfilestree" class="rd-tree"><div id="rdfilesrows"><\/div><p class="rd-drop">Drop files or folders here to upload them\.<\/p><\/div>/);
 });
 
+test("puts Remove all to the right of Download zip", () => {
+  const [, uploaded] = panelParts().sections;
+  assert.match(uploaded,
+    /<div class="rd-actions"><button id="rdfilesdownloadall" type="button">Download zip<\/button><button id="rdfilesremoveall" type="button">Remove all<\/button><\/div>/);
+});
+
+test("lets the working folder's path and the local folders' path be copied, by pointer or keyboard", () => {
+  const panel = filesPanel(transformIndex(RIDE_INDEX));
+  for (const [id, path] of [["rdfileswhere", "/home/user/files"], ["rdlocalwhere", "/home/user/local"]]) {
+    const tag = new RegExp(`<code id="${id}"[^>]*>`).exec(panel)?.[0] ?? "";
+    assert.match(tag, new RegExp(`data-copy="${path}"`), id);
+    assert.match(tag, /tabindex="0"/, id);
+    assert.match(tag, /role="button"/, id);
+  }
+  assert.match(transformIndex(RIDE_INDEX), /#rdfiles \[data-copy\]\s*\{[^}]*cursor:\s*pointer/);
+});
+
 test("follows the Local folders heading with their path, offers Add local folder and lists them like the files, without a description", () => {
   const [, , local] = panelParts().sections;
-  assert.match(local, /<p class="rd-heading"><strong>Local folders<\/strong> <code>\/home\/user\/local<\/code><\/p>/);
+  assert.match(local, /<p class="rd-heading"><strong>Local folders<\/strong> <code id="rdlocalwhere"[^>]*>\/home\/user\/local<\/code><\/p>/);
   assert.match(local, /<button id="rdlocalopen" type="button">Add local folder<\/button>/);
   assert.match(local, /<div id="rdlocallist" class="rd-tree"><\/div>/);
   assert.doesNotMatch(local, /rd-hint/);
