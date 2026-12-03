@@ -255,9 +255,27 @@ try {
   const netLabel = await page.evaluate(() => document.getElementById("rdbootnet")?.textContent);
   if (netLabel !== "Network via freewisp.org") throw new Error(`The loading popup says ${JSON.stringify(netLabel)} about the network`);
 
+  // A warm start's session is that of an interpreter started once the build had built the user
+  // command cache, which stays valid.
+  if (!cold) {
+    const opening = await page.evaluate(() => D.ide.wins[0].me.getValue());
+    const banners = opening.split("Dyalog APL - Version").length - 1;
+    if (banners !== 1 || /Rebuilding user command cache/.test(opening)) {
+      throw new Error(`A warm start's session begins:\n${opening}`);
+    }
+  }
+
   await enter(page, "1+1");
   await until(page, () => /^2$/m.test(D.ide.wins[0].me.getValue()), "1+1 to print 2");
   console.log(`browser-check: 1+1 → 2 after ${elapsed()}`);
+  if (!cold) {
+    await run(page, "]box off");
+    await until(page, () => /^Was OFF$/m.test(D.ide.wins[0].me.getValue()), "a user command's answer");
+    if (/Rebuilding user command cache/.test(await page.evaluate(() => D.ide.wins[0].me.getValue()))) {
+      throw new Error("A user command rebuilt the user command cache after a warm start");
+    }
+    console.log(`browser-check: a warm start has a built user command cache after ${elapsed()}`);
+  }
 
   await enter(page, ")ED rdcheck");
   await until(page, () => Object.keys(D.ide.wins).length > 1, "an editor window");
