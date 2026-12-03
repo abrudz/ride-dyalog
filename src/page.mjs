@@ -11,7 +11,7 @@ import { createLocalFolders } from "./local-folders.mjs";
 import { addFilesMenu } from "./ride-menu.mjs";
 import { filesMode, withoutParameters, withoutReset } from "./files-mode.mjs";
 import { importFromUrl } from "./import.mjs";
-import { scriptFromSearch, scriptLines, withScript } from "./script.mjs";
+import { scriptFromSearch, scriptLines, withImport, withScript } from "./script.mjs";
 import { aplField } from "./apl-input.mjs";
 import { netSpec } from "./guest.mjs";
 import { networkMode } from "./network-mode.mjs";
@@ -206,10 +206,13 @@ setInterval(checkForUpdate, 5 * 60_000);
 // typed line with the six-space prompt before it and adds it to the input history; RIDE sends the
 // first line and queues the rest, sending each at the next prompt, and empties its queue after an
 // error. Lines given while the interpreter is busy join that queue. The box takes APL input as the
-// session does (apl-input.mjs).
+// session does (apl-input.mjs). The Import URL field holds the link a permalink imports, starting
+// with the page's own ?import=, which the address has lost by now.
 const scriptBox = el("rdscript");
+const scriptImport = el("rdscriptimport");
 aplField(scriptBox);
 scriptBox.value = scriptFromSearch(location.search);
+scriptImport.value = mode.import ?? "";
 let startScript = scriptBox.value;
 function runScript(text) {
   const lines = scriptLines(text).map((line) => `      ${line}`);
@@ -220,7 +223,7 @@ function runScript(text) {
 }
 el("rdscriptrun").addEventListener("click", () => runScript(scriptBox.value));
 el("rdscriptpermalink").addEventListener("click", async () => {
-  const link = withScript(location.href, scriptBox.value);
+  const link = withImport(withScript(location.href, scriptBox.value), scriptImport.value);
   history.replaceState(history.state, "", link);
   try {
     await navigator.clipboard.writeText(link);

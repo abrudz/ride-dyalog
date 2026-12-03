@@ -66,8 +66,10 @@ const OVERLAY_STYLE = `<style>
       font: inherit; padding: 0.15em 0.5em; border: 1px solid #aaa; border-radius: 3px; background: #fff; color: inherit; cursor: pointer; }
     #rdfiles .rd-row button { padding: 0 0.4em; }
     #rdfiles .rd-import { display: flex; gap: 0.3em; }
-    #rdfiles .rd-import input { flex: 1; min-width: 0; font: inherit; padding: 0.15em 0.3em; border: 1px solid #aaa;
+    #rdfiles .rd-import input, #rdscriptimport { flex: 1; min-width: 0; font: inherit; padding: 0.15em 0.3em; border: 1px solid #aaa;
       border-radius: 3px; background: #fff; color: inherit; }
+    /* The Script row (Permalink, Import URL, Run) stays on one line; the field takes the spare width. */
+    #rdfiles .rd-script .rd-actions { flex-wrap: nowrap; }
     /* Uploaded files takes the panel's spare height, for its list. */
     #rdfiles .rd-uploaded { flex: 1; min-height: 14em; }
     #rdfiles .rd-tree { overflow: auto; border: 1px solid #ddd; background: #fff; }
@@ -88,7 +90,7 @@ const OVERLAY_STYLE = `<style>
       #rdfiles { background: #252526; color: #ddd; border-color: #444; }
       #rdfiles section { border-color: #444; }
       #rdfiles .rd-tree, #rdscript { background: #1e1e1e; border-color: #444; }
-      #rdfiles section button, #rdfiles section .rd-actions label, #rdfiles .rd-import input, #rdboot button, #rdupdate button {
+      #rdfiles section button, #rdfiles section .rd-actions label, #rdfiles .rd-import input, #rdscriptimport, #rdboot button, #rdupdate button {
         background: #333; border-color: #555; }
       #rdfiles .rd-row:hover { background: #2a2d2e; }
     }
@@ -117,6 +119,7 @@ const OVERLAY = `<div id="rdboot" role="status" aria-live="polite">
     <textarea id="rdscript" rows="4" spellcheck="false" autocomplete="off" placeholder="APL lines to run"></textarea>
     <div class="rd-actions">
       <button id="rdscriptpermalink" type="button">Permalink</button>
+      <input id="rdscriptimport" type="url" placeholder="Import URL" aria-label="Link to a file or a zip to import" spellcheck="false">
       <button id="rdscriptrun" type="button">Run</button>
     </div>
   </section>
