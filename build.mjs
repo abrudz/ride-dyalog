@@ -102,7 +102,7 @@ await compileStyles();
 const { version } = await writeVersion(tag);
 
 for (const name of ["sw.js", "sw-register.js"]) await cp(`${here}src/${name}`, dist + name);
-for (const name of ["page.mjs", "boot.mjs", "files.mjs", "files-mode.mjs", "files-note.mjs", "files-panel.mjs", "file-store-idb.mjs", "folder-ops.mjs", "import.mjs", "local-folders.mjs", "local-fs.mjs", "ride-menu.mjs", "script.mjs", "source-files.mjs", "apl-input.mjs", "relay.mjs", "guest.mjs", "manifest.mjs", "network-mode.mjs", "readiness.mjs", "ride-frame.mjs", "snapshot.mjs", "ws-shim.mjs"]) {
+for (const name of ["page.mjs", "boot.mjs", "files.mjs", "files-mode.mjs", "files-note.mjs", "files-panel.mjs", "file-store-idb.mjs", "folder-ops.mjs", "import.mjs", "local-folders.mjs", "local-fs.mjs", "ride-menu.mjs", "script.mjs", "source-files.mjs", "first-load.mjs", "apl-input.mjs", "relay.mjs", "guest.mjs", "manifest.mjs", "network-mode.mjs", "readiness.mjs", "ride-frame.mjs", "snapshot.mjs", "ws-shim.mjs"]) {
   await cp(`${here}src/${name}`, `${dist}rd/${name}`);
 }
 for (const name of [...await sdkModules(sdk), "unkernel.wasm"]) await cp(sdk + name, `${dist}rd/sdk/${name}`);
