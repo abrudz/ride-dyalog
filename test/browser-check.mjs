@@ -175,6 +175,31 @@ async function besidePanel(page, open) {
   }
 }
 
+// Every shown button in the Files panel but its close button (file pickers are labels) looks like Download
+// zip, the lists' buttons included; the local folders are listed like the files; and the drop hint
+// sits inside the file list at its bottom edge.
+async function panelLooks(page) {
+  const faults = await page.evaluate(() => {
+    const style = (element, properties) => properties.map((name) => getComputedStyle(element)[name]).join(" ");
+    const BUTTON = ["borderTopStyle", "borderTopWidth", "borderTopColor", "borderRadius", "backgroundColor"];
+    const reference = style(document.getElementById("rdfilesdownloadall"), BUTTON);
+    const found = [...document.querySelectorAll("#rdfiles button:not(#rdfilesclose), #rdfiles .rd-actions label")]
+      .filter((element) => element.offsetParent && style(element, BUTTON) !== reference)
+      .map((element) => `button ${JSON.stringify(element.textContent.trim())}: ${style(element, BUTTON)} rather than ${reference}`);
+    const LIST = ["borderTopStyle", "borderTopWidth", "borderTopColor", "backgroundColor"];
+    const files = document.getElementById("rdfilestree");
+    const local = document.getElementById("rdlocallist");
+    if (local.offsetParent && style(local, LIST) !== style(files, LIST)) found.push(`local list ${style(local, LIST)} rather than ${style(files, LIST)}`);
+    const box = files.getBoundingClientRect();
+    const hint = files.querySelector(".rd-drop")?.getBoundingClientRect();
+    if (!hint || hint.top < box.top || Math.abs(hint.bottom - (box.bottom - files.clientTop)) > 1) {
+      found.push(`drop hint ${JSON.stringify(hint)} in the file list ${JSON.stringify(box)}`);
+    }
+    return found;
+  });
+  if (faults.length) throw new Error(`The Files panel's sections do not look as intended: ${faults.join("; ")}`);
+}
+
 // Must match the digest prepare-guest.sh records in local/dyalog-check.sha256.
 const DISK_CHECK = "⎕SH 'cd /mnt && cat ws/*.dws SALT/spice/*.dyalog | sha256sum'";
 const expectedDigest = (await readFile(new URL("../local/dyalog-check.sha256", import.meta.url), "utf8")).trim();
@@ -326,6 +351,7 @@ try {
     await run(page, "(⊂'from apl') ⎕NPUT 'out.txt' 1");
     const row = page.locator('[data-path="/out.txt"]');
     await row.waitFor();
+    await panelLooks(page);
     const [single] = await Promise.all([page.waitForEvent("download"), row.locator(".rd-download").click()]);
     const downloaded = await readFile(await single.path(), "utf8");
     if (downloaded.trim() !== "from apl") throw new Error(`out.txt downloaded as ${JSON.stringify(downloaded)}`);
@@ -363,7 +389,11 @@ try {
         await writable.close();
         await window.rideDyalogMountLocal(dir);
       });
-      await page.locator('[data-local="/home/user/local/local-check"]').waitFor();
+      const localRow = page.locator('[data-local="/home/user/local/local-check"]');
+      await localRow.waitFor();
+      const localText = await localRow.innerText();
+      if (/\/home\/user\/local/.test(localText)) throw new Error(`The local folder is listed with its path: ${JSON.stringify(localText)}`);
+      await panelLooks(page);
       await eventually(page, "⊃⎕NGET '/home/user/local/local-check/from-disk.txt'", /^on disk$/, "a local folder's file in APL");
       await run(page, "(⊂'from apl') ⎕NPUT '/home/user/local/local-check/to-disk.txt' 1");
       const written = await page.evaluate(async () => {
@@ -406,10 +436,10 @@ try {
         ["/linked.txt", "⊃⎕NGET 'linked.txt'", /^linked$/],
         ["/bundle.zip", "⊃⎕NGET 'bundle/inside.txt'", /^bundled$/],
       ]) {
-        await page.click("#rdfilesimport");
         await page.fill("#rdfilesurl", `${linkOrigin}${path}`);
         await page.press("#rdfilesurl", "Enter");
-        await page.locator("#rdfilesimportform").waitFor({ state: "hidden" });
+        // A successful import empties the field.
+        await until(page, () => document.getElementById("rdfilesurl").value === "", `the field emptied after importing ${path}`);
         await page.locator(`[data-path="${path.endsWith(".zip") ? "/bundle/inside.txt" : path}"]`).waitFor();
         await eventually(page, line, pattern, `${path} imported from the Files panel`);
       }

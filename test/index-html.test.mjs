@@ -129,11 +129,52 @@ test("labels the Files panel's zip actions Upload zip and Download zip", () => {
   assert.match(panel, /<button id="rdfilesdownloadall" type="button">Download zip<\/button>/);
 });
 
-test("adds Import from URL to the Files panel, with a hidden field for the link", () => {
-  const panel = filesPanel(transformIndex(RIDE_INDEX));
-  assert.match(panel, /<button id="rdfilesimport" type="button">Import from URL<\/button>/);
-  assert.match(panel, /<form id="rdfilesimportform"[^>]*hidden[^>]*>/);
-  assert.match(panel, /<input id="rdfilesurl" type="url"[^>]*required/);
+// The Files panel's caption, and its sections in order.
+function panelParts() {
+  const [caption, ...sections] = filesPanel(transformIndex(RIDE_INDEX)).split("<section");
+  return { caption, sections };
+}
+
+test("captions the Files panel Files, with only the close button beside it", () => {
+  assert.match(panelParts().caption, /<header><strong>Files<\/strong><button id="rdfilesclose"[^>]*>×<\/button><\/header>/);
+});
+
+test("gives the Files panel the sections Script, Uploaded files and Local folders, in that order, each with a heading", () => {
+  const headings = panelParts().sections.map((section) => /<p class="rd-heading">(?:<strong>|<label[^>]*>)([^<]*)/.exec(section)?.[1]);
+  assert.deepEqual(headings, ["Script", "Uploaded files", "Local folders"]);
+});
+
+test("follows the Script heading with when the script runs", () => {
+  const [script] = panelParts().sections;
+  assert.match(script, /<p class="rd-heading"><label for="rdscript">Script<\/label> <span>runs when [^<]+<\/span><\/p>/);
+});
+
+test("follows the Uploaded files heading with the working folder's path", () => {
+  const [, uploaded] = panelParts().sections;
+  assert.match(uploaded, /<p class="rd-heading"><strong>Uploaded files<\/strong> <code id="rdfileswhere">\/home\/user\/files<\/code><\/p>/);
+});
+
+test("shows the field for a link with an Import from URL button, and no button to show the field", () => {
+  const [, uploaded] = panelParts().sections;
+  assert.match(uploaded, /<form id="rdfilesimportform" class="rd-import">/);
+  assert.match(uploaded, /<input id="rdfilesurl" type="url"[^>]*required/);
+  assert.match(uploaded, /<button type="submit">Import from URL<\/button>/);
+  assert.doesNotMatch(filesPanel(transformIndex(RIDE_INDEX)), /id="rdfilesimport"/);
+});
+
+test("orders Uploaded files as uploads, the link field, the file list with the drop hint inside it, then Download zip", () => {
+  const [, uploaded] = panelParts().sections;
+  const order = ['id="rdfilesupload"', 'id="rdfilesimportform"', 'id="rdfilestree"', 'id="rdfilesdownloadall"'].map((s) => uploaded.indexOf(s));
+  assert.ok(order.every((index, i) => index >= 0 && (i === 0 || index > order[i - 1])), JSON.stringify(order));
+  assert.match(uploaded, /<div id="rdfilestree" class="rd-tree"><div id="rdfilesrows"><\/div><p class="rd-drop">Drop files or folders here to upload them\.<\/p><\/div>/);
+});
+
+test("follows the Local folders heading with their path, offers Add local folder and lists them like the files, without a description", () => {
+  const [, , local] = panelParts().sections;
+  assert.match(local, /<p class="rd-heading"><strong>Local folders<\/strong> <code>\/home\/user\/local<\/code><\/p>/);
+  assert.match(local, /<button id="rdlocalopen" type="button">Add local folder<\/button>/);
+  assert.match(local, /<div id="rdlocallist" class="rd-tree"><\/div>/);
+  assert.doesNotMatch(local, /rd-hint/);
 });
 
 test("adds a Script box in RIDE's APL font, with Permalink and Run, to the Files panel", () => {
