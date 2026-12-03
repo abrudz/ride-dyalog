@@ -391,7 +391,8 @@ try {
     }, droppedZip);
     await page.dispatchEvent("#rdfiles", "drop", { dataTransfer: dropped });
     await eventually(page, "⊃⎕NGET 'dropped.txt'", /^dropped$/, "the dropped file in APL");
-    await eventually(page, "(⊃⎕NGET 'unzipped/inner.txt')(⎕NEXISTS 'dropped.zip')", /^ *unzipped +0 *$/, "the dropped zip extracted in APL");
+    await eventually(page, "⊃⎕NGET 'unzipped/inner.txt'", /^unzipped$/, "the dropped zip's file in APL");
+    await expectLine(page, exists(["dropped.zip"]), /^ *0 *$/, "no dropped zip, only its contents");
     console.log(`browser-check: the Files panel moves files in and out after ${elapsed()}`);
 
     // Folders on disk, where the browser has the File System Access API. A folder of the browser's

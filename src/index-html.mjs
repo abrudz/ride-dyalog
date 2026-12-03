@@ -44,7 +44,10 @@ const OVERLAY_STYLE = `<style>
     .rd-files-open #rdnote { left: calc(${FILES_WIDTH} + 1em); }
     /* RIDE floats its top-level submenus; "Files" is a top-level item without one (ride-menu.mjs). */
     .menu > a { float: left; padding: 0 5px; border: solid transparent 1px; }
-    #rdfiles button, #rdfiles label { text-transform: none; letter-spacing: normal; min-width: 0; height: auto; margin: 0; }
+    /* The page's own buttons do without RIDE's button style (bold, upper case, a gradient). */
+    #rdfiles button, #rdfiles label, #rdboot button, #rdupdate button { text-transform: none; letter-spacing: normal; min-width: 0;
+      height: auto; outline-offset: 0; }
+    #rdfiles button, #rdfiles label { margin: 0; }
     #rdfiles.rd-dropping { outline: 2px dashed #4a7bd1; outline-offset: -4px; }
     #rdfiles header { display: flex; align-items: baseline; justify-content: space-between; }
     #rdfiles header strong { font-size: 1.2em; }
@@ -55,9 +58,10 @@ const OVERLAY_STYLE = `<style>
     #rdfiles .rd-heading strong, #rdfiles .rd-heading label { font-weight: 600; color: inherit; }
     #rdfiles .rd-heading span, #rdfiles .rd-heading code { opacity: 0.7; }
     #rdfiles .rd-actions { display: flex; flex-wrap: wrap; gap: 0.3em; }
-    /* Every button in the sections looks alike: file pickers (labels) and the lists' buttons too. */
-    #rdfiles section button, #rdfiles section .rd-actions label { font: inherit; padding: 0.15em 0.5em; border: 1px solid #aaa;
-      border-radius: 3px; background: #fff; color: inherit; cursor: pointer; }
+    /* The page's buttons look alike: those in the panel's sections, file pickers (labels) and the
+       lists' buttons included, and those of the boot overlay and the update notice. */
+    #rdfiles section button, #rdfiles section .rd-actions label, #rdboot button, #rdupdate button {
+      font: inherit; padding: 0.15em 0.5em; border: 1px solid #aaa; border-radius: 3px; background: #fff; color: inherit; cursor: pointer; }
     #rdfiles .rd-row button { padding: 0 0.4em; }
     #rdfiles .rd-import { display: flex; gap: 0.3em; }
     #rdfiles .rd-import input { flex: 1; min-width: 0; font: inherit; padding: 0.15em 0.3em; border: 1px solid #aaa;
@@ -82,7 +86,8 @@ const OVERLAY_STYLE = `<style>
       #rdfiles { background: #252526; color: #ddd; border-color: #444; }
       #rdfiles section { border-color: #444; }
       #rdfiles .rd-tree, #rdscript { background: #1e1e1e; border-color: #444; }
-      #rdfiles section button, #rdfiles section .rd-actions label, #rdfiles .rd-import input { background: #333; border-color: #555; }
+      #rdfiles section button, #rdfiles section .rd-actions label, #rdfiles .rd-import input, #rdboot button, #rdupdate button {
+        background: #333; border-color: #555; }
       #rdfiles .rd-row:hover { background: #2a2d2e; }
     }
     @media (prefers-color-scheme: dark) {
@@ -106,7 +111,7 @@ const OVERLAY = `<div id="rdboot" role="status" aria-live="polite">
 <div id="rdfiles" role="region" aria-label="Files" hidden>
   <header><strong>Files</strong><button id="rdfilesclose" type="button" title="Close">×</button></header>
   <section class="rd-script">
-    <p class="rd-heading"><label for="rdscript">Script</label> <span>runs when its permalink is opened, and on Run</span></p>
+    <p class="rd-heading"><label for="rdscript">Script</label> <span>runs when its permalink is opened</span></p>
     <textarea id="rdscript" rows="4" spellcheck="false" autocomplete="off" placeholder="APL lines to run"></textarea>
     <div class="rd-actions">
       <button id="rdscriptpermalink" type="button">Permalink</button>
