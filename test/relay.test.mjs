@@ -84,3 +84,45 @@ test("ignores the service worker's other messages", async () => {
   assert.equal(asked, false);
   assert.equal(replied, false);
 });
+
+// Counts the relay's nudges of the interpreter.
+function nudges() {
+  const counter = { count: 0, nudge: () => { counter.count += 1; } };
+  return counter;
+}
+const later = (ms, value) => new Promise((resolve) => setTimeout(() => resolve(value), ms));
+
+test("nudges the interpreter while a relayed request is pending, and stops once it is answered", async () => {
+  const target = container();
+  const counter = nudges();
+  serveRelay(target, () => later(60, new Response("slow")), { nudge: counter.nudge, nudgeMs: 5 });
+  await relayed(target, request);
+  const during = counter.count;
+  await later(40);
+  assert.ok(during >= 3, `${during} nudges`);
+  assert.equal(counter.count, during);
+});
+
+test("does not nudge the interpreter while no relayed request is pending", async () => {
+  const counter = nudges();
+  serveRelay(container(), async () => new Response(""), { nudge: counter.nudge, nudgeMs: 5 });
+  await later(40);
+  assert.equal(counter.count, 0);
+});
+
+test("keeps nudging until the last of several pending requests is answered", async () => {
+  const target = container();
+  const counter = nudges();
+  let calls = 0;
+  serveRelay(target, () => later(++calls === 1 ? 20 : 100, new Response("")), { nudge: counter.nudge, nudgeMs: 5 });
+  const first = relayed(target, request);
+  const second = relayed(target, request);
+  await first;
+  const afterFirst = counter.count;
+  await later(40);
+  assert.ok(counter.count > afterFirst, `${afterFirst} then ${counter.count} nudges`);
+  await second;
+  const afterLast = counter.count;
+  await later(30);
+  assert.equal(counter.count, afterLast);
+});

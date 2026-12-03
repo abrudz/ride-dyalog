@@ -649,10 +649,33 @@ try {
       const none = await other.goto(`${url}port/8081/`);
       const noneText = await none.text();
       if (none.status() !== 502 || !/8081/.test(noneText)) throw new Error(`port/8081/ answered ${none.status()}: ${JSON.stringify(noneText)}`);
+      console.log(`browser-check: another tab reaches a server in the guest after ${elapsed()}`);
+
+      // A Conga server in an APL thread of the session, as Jarvis runs, answers while the session
+      // is idle.
+      for (const line of [
+        "'DRC'⎕CY'/mnt/ws/conga'",
+        "DRC.Init''",
+        "DRC.Srv'CONGACHECK' '' 8082 'Text'",
+        "CRLF←⎕UCS 13 10",
+        "congaReply←'HTTP/1.1 200 OK',CRLF,'Content-Length: 5',CRLF,'Connection: close',CRLF,CRLF,'conga'",
+        "CongaServe←{(rc obj evt data)←4↑DRC.Wait'CONGACHECK' 1000 ⋄ _←DRC.Send⍣('Block'≡evt)⊢obj congaReply 1 ⋄ ∇⍵}",
+        "CongaServe&0",
+      ]) await run(page, line);
+      await settled(page);
+      const conga = await other.evaluate(async (address) => {
+        try {
+          const response = await fetch(address, { signal: AbortSignal.timeout(10_000) });
+          return `${response.status} ${await response.text()}`;
+        } catch (error) {
+          return error.message;
+        }
+      }, `${url}port/8082/`);
+      if (conga !== "200 conga") throw new Error(`The Conga server in the idle session answered: ${conga}`);
+      console.log(`browser-check: a Conga server in the idle session answers another tab after ${elapsed()}`);
     } finally {
       await other.close();
     }
-    console.log(`browser-check: another tab reaches a server in the guest after ${elapsed()}`);
   }
 
   const unexpected = problems.filter((p) => !KNOWN_NOISE.some((noise) => noise.test(p)));
