@@ -66,12 +66,16 @@ const OVERLAY_STYLE = `<style>
     #rdfiles .rd-row button { border: none; background: none; color: inherit; cursor: pointer; padding: 0 0.2em; opacity: 0.7; }
     #rdfiles .rd-row button:hover { opacity: 1; }
     #rdfiles .rd-empty, #rdfiles .rd-hint { opacity: 0.6; padding: 0.3em; margin: 0; }
-    #rdlocal { border-top: 1px solid #ccc; padding-top: 0.5em; display: flex; flex-direction: column; gap: 0.3em; }
+    #rdlocal, #rdfiles .rd-script { border-top: 1px solid #ccc; padding-top: 0.5em; display: flex; flex-direction: column; gap: 0.3em; }
+    #rdfiles .rd-script label { font-weight: 600; }
+    #rdscript { font-family: apl, monospace; font-size: 15px; line-height: 1.3; box-sizing: border-box; width: 100%; min-height: 5em;
+      resize: vertical; padding: 0.3em; border: 1px solid #aaa; border-radius: 3px; background: #fff; color: inherit;
+      white-space: pre; overflow: auto; }
     #rdlocal[hidden] { display: none; }
     #rdlocal code { opacity: 0.7; font-size: 0.85em; }
     @media (prefers-color-scheme: dark) {
       #rdfiles { background: #252526; color: #ddd; border-color: #444; }
-      #rdfiles .rd-tree { background: #1e1e1e; border-color: #444; }
+      #rdfiles .rd-tree, #rdscript { background: #1e1e1e; border-color: #444; }
       #rdfiles .rd-actions label, #rdfiles .rd-actions button, #rdfiles .rd-import button, #rdfiles .rd-import input {
         background: #333; border-color: #555; }
       #rdfiles .rd-row:hover { background: #2a2d2e; }
@@ -109,6 +113,14 @@ const OVERLAY = `<div id="rdboot" role="status" aria-live="polite">
   </form>
   <div id="rdfilestree" class="rd-tree"></div>
   <p class="rd-hint">Drop files or folders here to upload them.</p>
+  <section class="rd-script">
+    <label for="rdscript">Script</label>
+    <textarea id="rdscript" rows="4" spellcheck="false" autocomplete="off" placeholder="APL lines to run"></textarea>
+    <div class="rd-actions">
+      <button id="rdscriptpermalink" type="button">Permalink</button>
+      <button id="rdscriptrun" type="button">Run</button>
+    </div>
+  </section>
   <section id="rdlocal" hidden>
     <strong>Folders on this computer</strong>
     <p class="rd-hint">Read and written directly from APL, at /home/user/local.</p>
