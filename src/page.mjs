@@ -13,6 +13,7 @@ import { filesMode, withoutParameters, withoutReset } from "./files-mode.mjs";
 import { importFromUrl } from "./import.mjs";
 import { scriptFromSearch, scriptLines, withImport, withScript } from "./script.mjs";
 import { aplField } from "./apl-input.mjs";
+import { serveRelay } from "./relay.mjs";
 import { netSpec } from "./guest.mjs";
 import { networkMode } from "./network-mode.mjs";
 import { readinessTracker } from "./readiness.mjs";
@@ -281,6 +282,9 @@ addFilesMenu(D, () => filesPanel.toggle());
 // directory handle obtained otherwise (the browser check uses a private-file-system folder).
 const localFolders = createLocalFolders({ mount: (path, fs) => runtime.mount(path, fs) });
 window.rideDyalogMountLocal = (handle) => localFolders.mountHandle(handle);
+
+// Other tabs of the site reach HTTP servers in this tab's guest at <site>/port/<n>/ (sw.js).
+if ("serviceWorker" in navigator) serveRelay(navigator.serviceWorker, (port, path, init) => runtime.request(port, path, init));
 
 if (assets && await window.rideDyalogIsolation !== "reloading") {
   runtime.start().catch(() => {});

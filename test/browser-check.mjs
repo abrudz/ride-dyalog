@@ -224,6 +224,29 @@ async function copiesPath(page, selector, path, key) {
   if (copied !== path) throw new Error(`${selector} copied ${JSON.stringify(copied)}`);
 }
 
+// An HTTP server for the guest (its Perl has sockets): it echoes each request's head and body,
+// and redirects /go to /landed on its own address.
+const ECHO_SERVER = String.raw`use IO::Socket::INET;
+my $server = IO::Socket::INET->new(LocalAddr => "127.0.0.1", LocalPort => 8080, Listen => 5, ReuseAddr => 1) or die "listen: $!";
+while (my $client = $server->accept) {
+  my ($head, $length, $body) = ("", 0, "");
+  while (defined(my $line = <$client>)) {
+    last if $line eq "\r\n";
+    $head .= $line;
+    $length = $1 if $line =~ /^Content-Length:\s*(\d+)/i;
+  }
+  read($client, $body, $length) if $length;
+  my ($path) = $head =~ /^\S+ (\S+)/;
+  my $out = $head . $body;
+  if ($path eq "/go") {
+    print $client "HTTP/1.1 302 Found\r\nLocation: http://localhost:8080/landed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+  } else {
+    print $client "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: " . length($out) . "\r\nConnection: close\r\n\r\n" . $out;
+  }
+  close $client;
+}
+`;
+
 // Must match the digest prepare-guest.sh records in local/dyalog-check.sha256.
 const DISK_CHECK = "⎕SH 'cd /mnt && cat ws/*.dws SALT/spice/*.dyalog | sha256sum'";
 const expectedDigest = (await readFile(new URL("../local/dyalog-check.sha256", import.meta.url), "utf8")).trim();
@@ -240,9 +263,12 @@ try {
   });
   // With the top stack frame, so that known faults can be told apart by where they happen.
   page.on("pageerror", (error) => problems.push(`page error: ${error.message} ${(error.stack ?? "").split("\n")[1]?.trim() ?? ""}`));
-  // The console reports failed loads without their URL; the response does not.
+  // The console reports failed loads without their URL; the response does not. The relay's answers
+  // (port/<n>/) are checked by the step that asks for them, which expects some 502s.
   page.context().on("response", (response) => {
-    if (response.status() >= 400) problems.push(`HTTP ${response.status()}: ${response.url()}`);
+    if (response.status() >= 400 && !/\/port\/\d+\//.test(new URL(response.url()).pathname)) {
+      problems.push(`HTTP ${response.status()}: ${response.url()}`);
+    }
   });
   page.on("console", (message) => {
     if (message.type() === "error") problems.push(`console error: ${message.text()}`);
@@ -587,6 +613,46 @@ try {
       throw new Error(`The Script box holds ${JSON.stringify(typed)}, the focus is on ${focused}, the session ${sessionAfter === session ? "kept" : "changed"}`);
     }
     console.log(`browser-check: the Script box takes APL input after ${elapsed()}`);
+
+    // Another tab of the site reaches an HTTP server in the guest through the service worker,
+    // under port/<n>/.
+    await until(page, () => navigator.serviceWorker.getRegistration().then((registration) => Boolean(registration?.active)), "an active service worker");
+    await page.setInputFiles("#rdfilesupload", { name: "echo.pl", mimeType: "text/plain", buffer: Buffer.from(ECHO_SERVER) });
+    await eventually(page, "⎕NEXISTS 'echo.pl'", /^ *1 *$/, "the echo server's script in APL");
+    await run(page, "⎕SH 'perl echo.pl >/dev/null 2>&1 &'");
+    const other = await context.newPage();
+    try {
+      let echoed;
+      for (const deadline = performance.now() + 15_000; ;) {
+        echoed = await other.goto(`${url}port/8080/hello?x=1`);
+        if (echoed.status() === 200 || performance.now() > deadline) break;
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+      const echo = await echoed.text();
+      if (echoed.status() !== 200 || !/^GET \/hello\?x=1 HTTP\/1\.1\r?$/m.test(echo) || !/^Host: localhost:8080\r?$/mi.test(echo)) {
+        throw new Error(`port/8080/hello?x=1 answered ${echoed.status()}: ${JSON.stringify(echo)}`);
+      }
+      const [postStatus, posted] = await other.evaluate(async () => {
+        const response = await fetch("echo", { method: "POST", body: "payload", headers: { "X-Check": "yes" } });
+        return [response.status, await response.text()];
+      });
+      if (postStatus !== 200 || !/^POST \/echo HTTP\/1\.1\r?$/m.test(posted) || !/^x-check: yes\r?$/mi.test(posted) || !/payload$/.test(posted)) {
+        throw new Error(`A POST from the relayed page answered ${postStatus}: ${JSON.stringify(posted)}`);
+      }
+      await other.goto(`${url}port/8080/go`);
+      const landed = await other.evaluate(() => document.body.innerText);
+      if (other.url() !== `${url}port/8080/landed` || !/^GET \/landed /.test(landed)) {
+        throw new Error(`The server's redirect led to ${other.url()}: ${JSON.stringify(landed)}`);
+      }
+      await other.goto(`${url}port/8080`);
+      if (other.url() !== `${url}port/8080/`) throw new Error(`port/8080 led to ${other.url()}`);
+      const none = await other.goto(`${url}port/8081/`);
+      const noneText = await none.text();
+      if (none.status() !== 502 || !/8081/.test(noneText)) throw new Error(`port/8081/ answered ${none.status()}: ${JSON.stringify(noneText)}`);
+    } finally {
+      await other.close();
+    }
+    console.log(`browser-check: another tab reaches a server in the guest after ${elapsed()}`);
   }
 
   const unexpected = problems.filter((p) => !KNOWN_NOISE.some((noise) => noise.test(p)));

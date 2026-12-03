@@ -113,7 +113,15 @@ export function createRuntime({
     return vm.mount(path, fs);
   }
 
-  return { start, connect, mount };
+  // An HTTP request to a server on the guest's loopback (relay.mjs). Without a VM, started and
+  // running, it is refused as a port without a server is.
+  async function request(port, path, init) {
+    const interpreter = await started?.catch(() => undefined);
+    if (!interpreter) throw Object.assign(new Error("The VM is not running"), { code: "ECONNREFUSED" });
+    return interpreter.vm.fetch(`http://localhost:${port}${path}`, init);
+  }
+
+  return { start, connect, mount, request };
 }
 
 function describeExit({ exitCode, output }) {
