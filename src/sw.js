@@ -45,6 +45,72 @@ function relayTarget(url) {
   };
 }
 
+// A page served through the relay is controlled by this worker, and its requests to this origin
+// outside the relay's paths are to paths of its own server (Jarvis's form posts to /Exec). The
+// target for such a request, or undefined.
+async function fromRelayedPage(clientId, url) {
+  if (!clientId || new URL(url).origin !== new URL(self.registration.scope).origin) return undefined;
+  const client = await self.clients.get(clientId);
+  const page = client && relayTarget(client.url);
+  if (!page) return undefined;
+  const address = new URL(url);
+  return { port: page.port, path: address.pathname + address.search, prefix: page.prefix, search: address.search };
+}
+
+// Runs in a page served through the relay, as the source of an added script. Links and forms
+// that lead to this origin outside the relay's paths lead to paths of the page's server; opening
+// them is not always seen by this worker (on GitHub Pages /... is outside its scope), so they are
+// kept under the page's prefix.
+function keepUnderPrefix(prefix, scope) {
+  const inside = (href) => {
+    const url = new URL(href, location.href);
+    const path = url.pathname;
+    if (url.origin !== location.origin || (path.startsWith(scope) && /^port\/\d+(\/|$)/.test(path.slice(scope.length)))) return href;
+    url.pathname = prefix + path;
+    return url.href;
+  };
+  const keep = (element, property) => {
+    const href = inside(element[property]);
+    if (href !== element[property]) element[property] = href;
+  };
+  const follow = (event) => {
+    const link = event.target.closest && event.target.closest("a[href], area[href]");
+    // SVG links have no string href.
+    if (link && typeof link.href === "string") keep(link, "href");
+  };
+  addEventListener("click", follow, true);
+  addEventListener("auxclick", follow, true);
+  addEventListener("submit", (event) => {
+    if (event.submitter && event.submitter.hasAttribute("formaction")) keep(event.submitter, "formAction");
+    keep(event.target, "action");
+  }, true);
+}
+
+// The script goes in before the page's own: after its head tag, or failing that after its html
+// tag or doctype, or first. Latin-1 decodes each byte to one character, so offsets in the text
+// are offsets in the body; the tags are ASCII, as in UTF-8 and the other encodings HTML is
+// served in.
+const OPENING = [/<head\b[^>]*>/i, /<html\b[^>]*>/i, /<!doctype\b[^>]*>/i];
+function withScript(body, script) {
+  const bytes = new Uint8Array(body);
+  const text = new TextDecoder("latin1").decode(bytes);
+  const match = OPENING.map((pattern) => pattern.exec(text)).find(Boolean);
+  const at = match ? match.index + match[0].length : 0;
+  const added = new TextEncoder().encode(script);
+  const result = new Uint8Array(bytes.length + added.length);
+  result.set(bytes.subarray(0, at));
+  result.set(added, at);
+  result.set(bytes.subarray(at), at + added.length);
+  return result.buffer;
+}
+
+// Only HTML that opens a page gets the script; HTML a page fetches is data, and a compressed
+// body cannot be changed.
+function opensPage(request, headers) {
+  return request.mode === "navigate" && /^\s*text\/html\s*(;|$)/i.test(headers.get("content-type") || "")
+    && (headers.get("content-encoding") || "identity").trim().toLowerCase() === "identity";
+}
+
 // A redirect to the server's own address, or to an absolute path, stays under the prefix.
 function relayLocation(location, target) {
   const own = /^http:\/\/(?:localhost|127\.0\.0\.1)(?::(\d+))?(\/.*)?$/i.exec(location);
@@ -90,7 +156,13 @@ async function relay(request, target) {
     for (const [name, value] of answer.headers) {
       if (!NOT_RELAYED.has(name)) kept.append(name, name === "location" ? relayLocation(value, target) : value);
     }
-    return new Response(NO_BODY.has(answer.status) ? null : answer.body, { status: answer.status, statusText: answer.statusText, headers: kept });
+    let body = NO_BODY.has(answer.status) ? null : answer.body;
+    if (body && opensPage(request, kept)) {
+      const scope = new URL(self.registration.scope).pathname;
+      const prefix = new URL(target.prefix).pathname;
+      body = withScript(body, `<script>(${keepUnderPrefix})(${JSON.stringify(prefix)}, ${JSON.stringify(scope)});</script>`);
+    }
+    return new Response(body, { status: answer.status, statusText: answer.statusText, headers: kept });
   }
   return failure(`No open RIDE tab of this site has a server listening on port ${target.port} in its guest.`);
 }
@@ -107,6 +179,8 @@ self.addEventListener("fetch", (event) => {
   }
   if (request.cache === "only-if-cached" && request.mode !== "same-origin") return;
   event.respondWith((async () => {
+    const own = await fromRelayedPage(event.clientId, request.url);
+    if (own) return relay(request, own);
     const response = await fetch(request);
     if (response.type === "opaque" || response.type === "opaqueredirect" || response.status === 0) return response;
     const headers = new Headers(response.headers);
