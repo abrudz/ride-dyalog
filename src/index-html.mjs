@@ -23,6 +23,13 @@ const OVERLAY_STYLE = `<style>
       box-shadow: 0 4px 24px rgba(0, 0, 0, 0.35); }
     #rdboot h1 { font-size: 1.15em; margin: 0 0 0.6em; font-weight: 600; }
     #rdboot p { margin: 0 0 0.6em; }
+    /* The status line: a spinner while the page loads, then the message. */
+    #rdboot .rdstatus { display: flex; align-items: center; gap: 0.6em; margin: 0 0 0.6em; }
+    #rdboot .rdstatus p { margin: 0; }
+    #rdbootspinner { flex: none; width: 1em; height: 1em; border: 0.18em solid #ccc; border-top-color: #555; border-radius: 50%;
+      animation: rdspin 0.8s linear infinite; }
+    @keyframes rdspin { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) { #rdbootspinner { animation-duration: 3s; } }
     #rdboot progress { width: 100%; }
     #rdboot #rdbootnet { margin: 0.6em 0 0; font-size: 12px; opacity: 0.7; }
     #rdboot pre { white-space: pre-wrap; max-height: 16em; overflow: auto; font-size: 12px; background: #f3f3f3; padding: 0.5em; }
@@ -64,7 +71,7 @@ const OVERLAY_STYLE = `<style>
        lists' buttons included, and those of the boot overlay and the update notice. */
     #rdfiles section button, #rdfiles section .rd-actions label, #rdboot button, #rdupdate button {
       font: inherit; padding: 0.15em 0.5em; border: 1px solid #aaa; border-radius: 3px; background: #fff; color: inherit; cursor: pointer; }
-    #rdfiles .rd-row button { padding: 0 0.4em; }
+    #rdfiles .rd-row button { padding: 0 0.4em; font-family: monospace; }
     #rdfiles .rd-import { display: flex; gap: 0.3em; }
     #rdfiles .rd-import input { flex: 1; min-width: 0; font: inherit; padding: 0.15em 0.3em; border: 1px solid #aaa;
       border-radius: 3px; background: #fff; color: inherit; }
@@ -84,10 +91,10 @@ const OVERLAY_STYLE = `<style>
     #rdfiles .rd-empty { opacity: 0.6; padding: 0.3em; margin: 0; }
     /* The drop hint follows the rows, at the list's bottom edge however far the list is scrolled. */
     #rdfiles .rd-drop { margin: auto 0 0; padding: 0.3em; position: sticky; bottom: 0; background: inherit; color: #888; }
-    /* The links to import, one per line, and the script's APL lines, in RIDE's APL font. */
+    /* The links to import, one per line, in the panel's font, and the script's APL lines, in RIDE's APL font. */
     #rdscript, #rdscriptimport { box-sizing: border-box; width: 100%; resize: vertical; padding: 0.3em; border: 1px solid #aaa;
       border-radius: 3px; background: #fff; color: inherit; white-space: pre; overflow: auto; }
-    #rdscriptimport { font-family: monospace; font-size: 12px; line-height: 1.3; min-height: 2.9em; }
+    #rdscriptimport { font: inherit; min-height: 3.2em; }
     #rdscript { font-family: apl, monospace; font-size: 15px; line-height: 1.3; min-height: 5em; }
     @media (prefers-color-scheme: dark) {
       #rdfiles { background: #252526; color: #ddd; border-color: #444; }
@@ -100,14 +107,16 @@ const OVERLAY_STYLE = `<style>
     @media (prefers-color-scheme: dark) {
       #rdboot .rdcard { background: #2b2b2b; color: #ddd; }
       #rdboot pre { background: #1d1d1d; }
+      #rdbootspinner { border-color: #555; border-top-color: #ddd; }
       .rdnotice { background: #3a3520; color: #eee; border-color: #776a2c; }
     }
   </style>`;
 
 const OVERLAY = `<div id="rdboot" role="status" aria-live="polite">
   <div class="rdcard">
-    <h1>Dyalog APL in your browser</h1>
-    <p id="rdbootmsg">Loading</p>
+    <h1>${TITLE}</h1>
+    <div class="rdstatus"><div id="rdbootspinner" aria-hidden="true"></div><p id="rdbootmsg">Loading</p></div>
+    <p id="rdbootfirst" hidden>This browser has not run the site before, so it first downloads about 33 MiB: RIDE, and a Linux system with Dyalog APL ready to run in this tab. This can take a minute; later visits reuse the download.</p>
     <progress id="rdbootprogress" hidden></progress>
     <pre id="rdbootdetail" hidden></pre>
     <button id="rdbootrestart" type="button" hidden>Restart</button>

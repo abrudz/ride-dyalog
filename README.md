@@ -8,7 +8,7 @@ The session, editor, tracer, language bar and user commands work as in desktop R
 
 ## Using it
 
-Open the page and wait for the overlay to disappear. A first visit downloads about 33 MiB before the session is ready (RIDE, the VM, and a snapshot of the VM taken with Dyalog idle at its prompt), and the session is usable in a few seconds. More of the Linux and Dyalog disks is fetched on demand as APL uses them.
+Open the page and wait for the overlay to disappear. A first visit downloads about 33 MiB before the session is ready (RIDE, the VM, and a snapshot of the VM taken with Dyalog idle at its prompt), and the session is usable in a few seconds. On a browser that has not started the site before (the page records a start in local storage), the overlay says what is being downloaded and that it can take a minute. More of the Linux and Dyalog disks is fetched on demand as APL uses them.
 
 `?q=<script>` runs APL once the session is ready: each line (lines are separated by `%0A`) is executed in the session as if typed, at the next prompt, and an error stops the remaining lines. `+` is a plus sign; write a space as `%20`. For example, `https://abrudz.github.io/ride-dyalog/?q=a←2+3%0Aa×⍳10`. The Script section at the top of the Files panel holds the script, and above it the links to import before it, one per line (starting with the page's own `?import=` links). Run imports the links and then executes the script's lines, and Permalink puts both in the address (`q`, and an `import` for each link) and copies the link to the clipboard, so a permalink can bring in files and run a script that uses them. The Script box takes APL input as the session does: RIDE's prefix key followed by a key types the key's glyph, and the language bar types into the box while it has focus.
 
@@ -131,7 +131,7 @@ Versions are pinned in one place each: RIDE in `ride.ref` (a dyalog/ride tag), D
 
 | Path | Contents |
 |---|---|
-| `src/page.mjs` | Page entry: boot overlay, runtime, shim installation |
+| `src/page.mjs`, `src/first-load.mjs` | Page entry: boot overlay, runtime, shim installation; whether the browser has started the site before |
 | `src/boot.mjs` | VM start: support checks, warm restore or cold boot, RIDE connections |
 | `src/guest.mjs` | Guest side: interpreter and .NET disks, launch, process tracking, idle detection, RIDE port |
 | `src/ws-shim.mjs`, `src/ride-frame.mjs` | WebSocket-compatible RIDE socket and RIDE wire framing |

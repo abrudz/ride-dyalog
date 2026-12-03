@@ -13,6 +13,7 @@ import { filesMode, importsAtStart, withoutReset } from "./files-mode.mjs";
 import { importFromUrl } from "./import.mjs";
 import { importLinks, scriptFromSearch, scriptLines, withImports, withScript } from "./script.mjs";
 import { getLine, isSourceFile } from "./source-files.mjs";
+import { firstLoad, recordStart } from "./first-load.mjs";
 import { aplField } from "./apl-input.mjs";
 import { serveRelay } from "./relay.mjs";
 import { netSpec } from "./guest.mjs";
@@ -27,6 +28,8 @@ const message = el("rdbootmsg");
 const progress = el("rdbootprogress");
 const detail = el("rdbootdetail");
 const restart = el("rdbootrestart");
+const spinner = el("rdbootspinner");
+const firstNote = el("rdbootfirst");
 // RIDE's beforeunload handler asks before a connected page is left, then disconnects. The
 // interpreter runs in this page and ends with it, and the working folder is saved when the page is
 // hidden, so there is nothing to confirm: RIDE's assignment of the handler has no effect.
@@ -49,6 +52,15 @@ let refreshClear = () => {};
 const FINAL = new Set(["unsupported", "exited", "failed", "closed"]);
 const mib = (bytes) => `${(bytes / 2 ** 20).toFixed(1)} MiB`;
 let state;
+// A first load (first-load.mjs) says what it downloads while the page loads.
+const local = (() => {
+  try {
+    return window.localStorage;
+  } catch {
+    return undefined;
+  }
+})();
+const first = firstLoad(local);
 
 function show(status) {
   // The first final state explains what happened; later ones are consequences of it.
@@ -66,6 +78,9 @@ function show(status) {
   }
   detail.hidden = !status.detail;
   detail.textContent = status.detail ?? "";
+  // The spinner turns while loading goes on; a final state has stopped it.
+  spinner.hidden = FINAL.has(state);
+  firstNote.hidden = !first || FINAL.has(state);
   restart.hidden = !FINAL.has(state) || state === "unsupported";
   // The overlay is back after the interpreter ended: the saved files may have changed since.
   if (FINAL.has(state)) refreshClear();
@@ -281,6 +296,8 @@ runButton.addEventListener("click", async () => {
     } finally {
       runButton.disabled = false;
       runButton.textContent = label;
+      // The folder's change events report only the guest's changes, not these writes.
+      filesPanel.render();
     }
   }
   runLines([...sources.map(getLine), ...scriptLines(scriptBox.value)]);
@@ -306,6 +323,7 @@ window.WebSocket = class extends RideSocket {
       this.removeEventListener("message", onMessage);
       setTimeout(() => {
         show({ state: "ready" });
+        recordStart(local);
         const lines = [...(waiting ?? []), ...scriptLines(startScript)];
         waiting = undefined;
         startScript = "";

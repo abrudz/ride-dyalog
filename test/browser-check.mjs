@@ -281,9 +281,27 @@ try {
   page.on("console", (message) => {
     if (message.type() === "error") problems.push(`console error: ${message.text()}`);
   });
+  // Records, at each change of the page's state, whether the loading popup shows its spinner and
+  // its first-load message.
+  await context.addInitScript(() => {
+    window.rdPopupSeen = [];
+    const shown = (id) => {
+      const element = document.getElementById(id);
+      return Boolean(element && !element.hidden && element.getClientRects().length);
+    };
+    new MutationObserver(() => {
+      window.rdPopupSeen.push({ state: document.documentElement.dataset.rdState, spinner: shown("rdbootspinner"), first: shown("rdbootfirst") });
+    }).observe(document, { subtree: true, attributes: true, attributeFilter: ["data-rd-state"] });
+  });
+  const popupSeen = (target) => target.evaluate(() => window.rdPopupSeen);
   await page.goto(url + (cold ? "?cold" : ""));
   await ready(page);
   console.log(`browser-check: interpreter ready after ${elapsed()}`);
+  // The browser has not loaded the site before: the popup says so while it loads, with a spinner.
+  const firstSeen = await popupSeen(page);
+  if (!firstSeen.some(({ state, spinner }) => state !== "ready" && spinner) || !firstSeen.some(({ first }) => first)) {
+    throw new Error(`A first load's popup showed ${JSON.stringify(firstSeen)}`);
+  }
   const start = await page.evaluate(() => document.documentElement.dataset.rdStart);
   if (start !== (cold ? "cold" : "warm")) throw new Error(`The interpreter started ${start}, expected ${cold ? "cold" : "warm"}`);
   const netLabel = await page.evaluate(() => document.getElementById("rdbootnet")?.textContent);
@@ -356,6 +374,12 @@ try {
   await page.reload();
   await ready(page);
   if (leaving().length) throw new Error(`Reloading a connected page asked ${JSON.stringify(leaving())}`);
+  // A later load shows the spinner without the first-load message.
+  const laterSeen = await popupSeen(page);
+  if (!laterSeen.some(({ state, spinner }) => state !== "ready" && spinner) || laterSeen.some(({ first }) => first)) {
+    throw new Error(`A later load's popup showed ${JSON.stringify(laterSeen)}`);
+  }
+  console.log(`browser-check: the loading popup shows a spinner, and the first-load message only on a first load, after ${elapsed()}`);
   await enter(page, "⎕NEXISTS¨'persist-check.txt' 'persist-check.dws'");
   await until(page, () => /^ *1 1 *$/m.test(D.ide.wins[0].me.getValue()), "the saved files after a reload");
   console.log(`browser-check: files kept across a reload after ${elapsed()}`);
@@ -438,6 +462,9 @@ try {
 
     await page.setInputFiles("#rdfilesupload", { name: "uploaded.txt", mimeType: "text/plain", buffer: Buffer.from("from the page") });
     await eventually(page, "⊃⎕NGET 'uploaded.txt'", /^from the page$/, "the uploaded file in APL");
+    // The rows' buttons are in a monospace font.
+    const rowFont = await page.evaluate(() => getComputedStyle(document.querySelector('[data-path="/uploaded.txt"] button')).fontFamily);
+    if (!/monospace/.test(rowFont)) throw new Error(`The file list's row buttons are in ${rowFont}`);
     // An uploaded APL source file is loaded into the workspace with ]Get.
     await page.setInputFiles("#rdfilesupload", { name: "up fn.aplf", mimeType: "text/plain", buffer: Buffer.from("r←upfn x\nr←x×1000") });
     await eventually(page, "upfn 2", /^ *2000 *$/, "the uploaded source file loaded");
@@ -622,21 +649,26 @@ try {
       await page.fill("#rdscript", edited);
       await page.click("#rdscriptrun");
       await until(page, () => /^ *1110 *$/m.test(D.ide.wins[0].me.getValue()), "the Script box's lines to run");
-        // The box of links to import sits above the Script box, in the panel's font; Permalink and Run
+      // The box of links to import sits above the Script box, in the panel's font; Permalink and Run
       // follow on one line, at its start and its end.
+      const panelFont = await page.evaluate(() => getComputedStyle(document.getElementById("rdfiles")).fontFamily);
       const [links, box, permalink, runButton] = await page.evaluate(() => ["rdscriptimport", "rdscript", "rdscriptpermalink", "rdscriptrun"]
         .map((id) => document.getElementById(id).getBoundingClientRect().toJSON()));
       const linksFont = await page.evaluate(() => getComputedStyle(document.getElementById("rdscriptimport")).fontFamily);
       if (!(links.bottom <= box.top && links.width > 100 && Math.abs(links.width - box.width) < 2
         && permalink.top >= box.bottom && Math.abs(permalink.left - box.left) < 2 && Math.abs(runButton.right - box.right) < 2
-        && runButton.top < permalink.bottom) || /\bapl\b/i.test(linksFont)) {
-        throw new Error(`The Script section is laid out as ${JSON.stringify({ links, box, permalink, runButton, linksFont })}`);
+        && runButton.top < permalink.bottom) || linksFont !== panelFont) {
+        throw new Error(`The Script section is laid out as ${JSON.stringify({ links, box, permalink, runButton, linksFont, panelFont })}`);
       }
       // Run imports the box's links, loading a source file, and then runs the script's lines.
       await page.fill("#rdscriptimport", `${linkOrigin}/runns.dyalog\n\n${linkOrigin}/linked.txt`);
       await page.fill("#rdscript", "runns.f ≢⊃⊃⎕NGET 'linked.txt' 1");
       await page.click("#rdscriptrun");
       await until(page, () => /^ *1006 *$/m.test(D.ide.wins[0].me.getValue()), "Run to import its links, then run its lines");
+      // The file list shows what Run imported.
+      await page.locator('[data-path="/runns.dyalog"]').waitFor({ timeout: 5000 }).catch(() => {
+        throw new Error("The file list does not show the files Run imported");
+      });
       // Permalink puts the script as q and each of the box's links as an import in the address and the clipboard.
       await page.fill("#rdscript", edited);
       const permalinked = ["https://example.org/a b+c%20d.zip?x=1&y=2#top", "https://example.org/f.aplf"];
