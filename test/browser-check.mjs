@@ -633,7 +633,7 @@ try {
       }
       // Run imports the box's links, loading a source file, and then runs the script's lines.
       await page.fill("#rdscriptimport", `${linkOrigin}/runns.dyalog\n\n${linkOrigin}/linked.txt`);
-      await page.fill("#rdscript", "runns.f ≢⊃⎕NGET 'linked.txt'");
+      await page.fill("#rdscript", "runns.f ≢⊃⊃⎕NGET 'linked.txt' 1");
       await page.click("#rdscriptrun");
       await until(page, () => /^ *1006 *$/m.test(D.ide.wins[0].me.getValue()), "Run to import its links, then run its lines");
       // Permalink puts the script as q and each of the box's links as an import in the address and the clipboard.

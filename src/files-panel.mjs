@@ -61,9 +61,10 @@ export function copyable(element, path) {
   return element;
 }
 
-// importUrl(link) brings a link's file into the folder and reports how it went; it resolves to
-// whether the import succeeded. copyPath(path) puts a path on the clipboard and says so.
-export function createFilesPanel({ fs, changed, importUrl, copyPath, onError = (error) => alert(error.message) }) {
+// importUrl(link) brings a link's files into the folder and reports how it went; it resolves to
+// whether the import succeeded. uploaded(paths) is told the paths of files uploaded or dropped.
+// copyPath(path) puts a path on the clipboard and says so.
+export function createFilesPanel({ fs, changed, importUrl, uploaded, copyPath, onError = (error) => alert(error.message) }) {
   const el = (id) => document.getElementById(id);
   const panel = el("rdfiles");
   // The list's rows; the drop hint after them stays.
@@ -120,6 +121,7 @@ export function createFilesPanel({ fs, changed, importUrl, copyPath, onError = (
     const entries = await Promise.all(list.map(async ({ path, file }) => ({ path: join("/", path), data: new Uint8Array(await file.arrayBuffer()) })));
     write(fs, entries, changed);
     render();
+    uploaded(entries.map(({ path }) => path));
   }
 
   const guarded = (work) => async (...args) => {

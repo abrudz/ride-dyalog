@@ -11,7 +11,8 @@ import { createLocalFolders } from "./local-folders.mjs";
 import { addFilesMenu } from "./ride-menu.mjs";
 import { filesMode, importsAtStart, withoutReset } from "./files-mode.mjs";
 import { importFromUrl } from "./import.mjs";
-import { scriptFromSearch, scriptLines, withImport, withScript } from "./script.mjs";
+import { importLinks, scriptFromSearch, scriptLines, withImports, withScript } from "./script.mjs";
+import { getLine, isSourceFile } from "./source-files.mjs";
 import { aplField } from "./apl-input.mjs";
 import { serveRelay } from "./relay.mjs";
 import { netSpec } from "./guest.mjs";
@@ -158,24 +159,40 @@ async function keepFiles() {
 }
 const keeping = await keepFiles();
 
-// Brings the file at a link into the folder and says how it went. fetch rejects with a TypeError
-// when the request gets no response, which includes a server that does not allow cross-origin
-// requests.
-async function importLink(link, { failureSeconds } = {}) {
-  try {
-    const { files: count } = await importFromUrl(link, files, (paths) => hostChanged(paths));
-    say(`Imported ${count} file${count === 1 ? "" : "s"} from ${new URL(link).host}.`, 8);
-    return true;
-  } catch (error) {
-    const reason = error instanceof TypeError ? "the site cannot be reached or does not allow cross-origin requests" : error.message;
-    say(`Importing ${link} failed (${reason}).`, failureSeconds);
-    return false;
+// Brings the files at links into the folder, in order, and says how it went. Resolves to whether
+// every link was imported, and the source files among the files imported on their own
+// (source-files.mjs). fetch rejects with a TypeError when the request gets no response, which
+// includes a server that does not allow cross-origin requests.
+async function importAll(links, { failureSeconds } = {}) {
+  let count = 0;
+  const sources = new Set();
+  const failures = [];
+  for (const link of links) {
+    try {
+      const { files: written, paths = [] } = await importFromUrl(link, files, (paths) => hostChanged(paths));
+      count += written;
+      for (const path of paths.filter(isSourceFile)) sources.add(path);
+    } catch (error) {
+      const reason = error instanceof TypeError ? "the site cannot be reached or does not allow cross-origin requests" : error.message;
+      failures.push(`Importing ${link} failed (${reason}).`);
+    }
   }
+  const imported = links.length - failures.length;
+  const from = () => (links.length === 1 ? new URL(links[0]).host : `${imported} link${imported === 1 ? "" : "s"}`);
+  const done = imported ? [`Imported ${count} file${count === 1 ? "" : "s"} from ${from()}.`] : [];
+  say([...done, ...failures].join(" "), failures.length ? failureSeconds : 8);
+  return { ok: !failures.length, sources: [...sources] };
 }
 
-// ?import=<url> imports a link at start (importsAtStart). The link stays in the address, where
-// the Import URL field and reloads find it. The tab's session storage, which lasts across its
-// reloads, holds the link it imported into the kept files.
+// Lines to run in the session as if typed (runLines, below), such as the ]Get lines that load
+// source files, wait here until the session is ready.
+let waiting = [];
+
+// ?import=<url>, once or more, imports links at start (importsAtStart). The links stay in the
+// address, where the Script section and reloads find them. The tab's session storage, which lasts
+// across its reloads, holds the links it imported into the kept files and the source files it
+// loaded from them. A reload that does not import them again loads those source files, as kept,
+// into its new workspace.
 const IMPORTED = "ride-dyalog:imported";
 const session = (() => {
   try {
@@ -184,9 +201,21 @@ const session = (() => {
     return undefined;
   }
 })();
+const record = (() => {
+  try {
+    return JSON.parse(session?.getItem(IMPORTED) ?? "null");
+  } catch {
+    return null;
+  }
+})();
 const reloaded = ["reload", "back_forward"].includes(performance.getEntriesByType("navigation")[0]?.type);
-if (importsAtStart(mode, { keeping, reloaded, imported: session?.getItem(IMPORTED) ?? null })) {
-  if (await importLink(mode.import) && keeping) session?.setItem(IMPORTED, mode.import);
+if (importsAtStart(mode, { keeping, reloaded, imported: record?.links ?? null })) {
+  const { ok, sources } = await importAll(mode.imports);
+  if (ok && keeping) session?.setItem(IMPORTED, JSON.stringify({ links: mode.imports, sources }));
+  waiting.push(...sources.map(getLine));
+} else if (mode.imports.length) {
+  const kept = (record?.sources ?? []).filter((path) => isSourceFile(path) && files.stat(path)?.type === "file");
+  waiting.push(...kept.map(getLine));
 }
 
 // ?wisp= chooses the proxy for the guest's network connections (network-mode.mjs).
@@ -215,28 +244,49 @@ document.addEventListener("visibilitychange", () => {
 });
 setInterval(checkForUpdate, 5 * 60_000);
 
-// ?q= and the Files panel's Script box (script.mjs). Lines run as if typed: RIDE's session sends a
-// typed line with the six-space prompt before it and adds it to the input history; RIDE sends the
-// first line and queues the rest, sending each at the next prompt, and empties its queue after an
-// error. Lines given while the interpreter is busy join that queue. The box takes APL input as the
-// session does (apl-input.mjs). The Import URL field holds the link a permalink imports, starting
-// with the page's own ?import=.
+// ?q= and the Files panel's Script section (script.mjs). Lines run as if typed: RIDE's session
+// sends a typed line with the six-space prompt before it and adds it to the input history; RIDE
+// sends the first line and queues the rest, sending each at the next prompt, and empties its queue
+// after an error. Lines given while the interpreter is busy join that queue. The Script box takes
+// APL input as the session does (apl-input.mjs). The box above it holds the links Run and a
+// permalink import before the script, starting with the page's own ?import= links.
 const scriptBox = el("rdscript");
 const scriptImport = el("rdscriptimport");
+const runButton = el("rdscriptrun");
 aplField(scriptBox);
 scriptBox.value = scriptFromSearch(location.search);
-scriptImport.value = mode.import ?? "";
+scriptImport.value = mode.imports.join("\n");
 let startScript = scriptBox.value;
-function runScript(text) {
-  const lines = scriptLines(text).map((line) => `      ${line}`);
-  if (!lines.length || !globalThis.D?.ide) return;
-  D.ide.wins[0].histAdd(lines);
-  if (D.ide.promptType === 0) D.ide.pending.push(...lines);
-  else D.ide.exec(lines, 0);
+function runLines(lines) {
+  if (waiting) {
+    waiting.push(...lines);
+    return;
+  }
+  const typed = lines.map((line) => `      ${line}`);
+  if (!typed.length || !globalThis.D?.ide) return;
+  D.ide.wins[0].histAdd(typed);
+  if (D.ide.promptType === 0) D.ide.pending.push(...typed);
+  else D.ide.exec(typed, 0);
 }
-el("rdscriptrun").addEventListener("click", () => runScript(scriptBox.value));
+const loadSources = (paths) => runLines(paths.filter(isSourceFile).map(getLine));
+runButton.addEventListener("click", async () => {
+  const links = importLinks(scriptImport.value);
+  let sources = [];
+  if (links.length) {
+    const label = runButton.textContent;
+    runButton.disabled = true;
+    runButton.textContent = "Importing";
+    try {
+      ({ sources } = await importAll(links, { failureSeconds: 15 }));
+    } finally {
+      runButton.disabled = false;
+      runButton.textContent = label;
+    }
+  }
+  runLines([...sources.map(getLine), ...scriptLines(scriptBox.value)]);
+});
 el("rdscriptpermalink").addEventListener("click", async () => {
-  const link = withImport(withScript(location.href, scriptBox.value), scriptImport.value);
+  const link = withImports(withScript(location.href, scriptBox.value), scriptImport.value);
   history.replaceState(history.state, "", link);
   try {
     await navigator.clipboard.writeText(link);
@@ -256,8 +306,10 @@ window.WebSocket = class extends RideSocket {
       this.removeEventListener("message", onMessage);
       setTimeout(() => {
         show({ state: "ready" });
-        runScript(startScript);
+        const lines = [...(waiting ?? []), ...scriptLines(startScript)];
+        waiting = undefined;
         startScript = "";
+        runLines(lines);
       }, 100);
     });
     const onMessage = (event) => observe(event.data);
@@ -276,10 +328,16 @@ window.WebSocket = class extends RideSocket {
 
 // "Files", first in RIDE's menu bar, opens the Files panel.
 // A failed import from the panel is reported for a while only: the link stays in the panel.
+// Source files imported, uploaded or dropped on their own are loaded into the workspace.
 const filesPanel = createFilesPanel({
   fs: files,
   changed: (paths) => hostChanged(paths),
-  importUrl: (link) => importLink(link, { failureSeconds: 15 }),
+  importUrl: async (link) => {
+    const { ok, sources } = await importAll([link], { failureSeconds: 15 });
+    loadSources(sources);
+    return ok;
+  },
+  uploaded: loadSources,
   copyPath: async (path) => {
     try {
       await navigator.clipboard.writeText(path);
