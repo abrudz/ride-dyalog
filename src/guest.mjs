@@ -3,6 +3,8 @@
 
 export const RIDE_PORT = 4502;
 export const MOUNT = "/mnt";
+// The .NET runtime's disk, mounted on a directory of the interpreter disk.
+export const DOTNET_MOUNT = `${MOUNT}/dotnet`;
 // The user's working folder: Dyalog's current directory, a host mount the page keeps (files.mjs).
 export const FILES_MOUNT = "/home/user/files";
 
@@ -19,11 +21,16 @@ const OUTPUT_KEPT = 4096;
 const EXIT_REPORT = "/tmp/dyalog.exit";
 export const guestOptions = { cpus: 1, memoryMiB: 256 };
 
+// The VM's disks after the distro: /dev/wdb is the interpreter disk (ext4), /dev/wdc the .NET disk
+// (compressed erofs), in the order boot.mjs and make-snapshot.mjs attach them.
 export async function mountInterpreter(vm) {
-  const result = await vm.exec("mount", ["-o", "ro", "/dev/wdb", MOUNT], {
-    user: "root", signal: AbortSignal.timeout(30_000),
-  });
-  if (result.exitCode !== 0) throw new Error(`Mounting the Dyalog disk failed: ${result.stderr.trim()}`);
+  for (const [what, args] of [
+    ["Dyalog", ["-o", "ro", "/dev/wdb", MOUNT]],
+    [".NET", ["-t", "erofs", "-o", "ro", "/dev/wdc", DOTNET_MOUNT]],
+  ]) {
+    const result = await vm.exec("mount", args, { user: "root", signal: AbortSignal.timeout(30_000) });
+    if (result.exitCode !== 0) throw new Error(`Mounting the ${what} disk failed: ${result.stderr.trim()}`);
+  }
 }
 
 // Dyalog echoes input lines to RIDE (output type 14) only when its standard input and error are a
@@ -46,11 +53,14 @@ const LAUNCH = [
 // mapl, the package's launcher, runs the interpreter as a desktop install does: it creates
 // ~/.dyalog's SALT settings (source folders including Library/Conga, where HttpCommand is) and
 // user configuration (tracer on errors, workspace path, session log) on first use.
-// The environment desktop RIDE sets when it starts an interpreter, plus the RIDE server.
+// The environment desktop RIDE sets when it starts an interpreter, plus the RIDE server and the
+// .NET runtime on the .NET disk. Debian's image has no ICU, without which the runtime refuses to
+// start unless globalization is invariant.
 const ENVIRONMENT = {
   DYALOG: MOUNT, LD_LIBRARY_PATH: `${MOUNT}/lib`, ENABLE_CEF: "0", TERM: "xterm",
   RIDE_INIT: `serve:127.0.0.1:${RIDE_PORT}`, RIDE_SPAWNED: "1",
   CLASSICMODE: "1", SINGLETRACE: "1", AUTOCOMPLETE_PREFIXSIZE: "0", APLK0: "default",
+  DOTNET_ROOT: DOTNET_MOUNT, DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: "1",
 };
 
 export async function startInterpreter(vm, options = {}) {

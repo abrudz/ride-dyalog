@@ -24,7 +24,8 @@ export function createRuntime({
     ...guest.guestOptions,
     worker: true,
     distro: assets.distro,
-    disks: [{ kind: "http", url: assets.disk, readOnly: true, prefetch: false }],
+    // The interpreter disk and the .NET disk, in the order guest.mjs mounts them.
+    disks: [assets.disk, assets.dotnet].map((url) => ({ kind: "http", url, readOnly: true, prefetch: false })),
     mounts: { [FILES_MOUNT]: files },
     net,
     ...extra,

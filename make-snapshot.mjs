@@ -26,7 +26,8 @@ try {
   vm = await createKernel({
     ...guestOptions, worker: false,
     distro: url + images.distro,
-    disks: [{ kind: "http", url: url + images.disk, readOnly: true, prefetch: false }],
+    // The same disks, in the same order, as the page (boot.mjs).
+    disks: [images.disk, images.dotnet].map((path) => ({ kind: "http", url: url + path, readOnly: true, prefetch: false })),
     // The page mounts the user's saved files here; the snapshot records an empty folder.
     mounts: { [FILES_MOUNT]: new MemoryFs() },
     // The page restores onto the same network device with the Wisp server it chooses.

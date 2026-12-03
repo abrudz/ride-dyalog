@@ -3,7 +3,7 @@
 // browsers reuse responses for ten minutes and a stale manifest would name images that a
 // deployment has removed.
 const MANIFEST = "disk/manifest.json";
-const IMAGE_KEYS = ["distro", "disk"];
+const IMAGE_KEYS = ["distro", "disk", "dotnet"];
 
 async function fetchManifest(site, fetchImpl) {
   const response = await fetchImpl(new URL(MANIFEST, site).href, { cache: "no-cache" });

@@ -1,7 +1,7 @@
 // Builds the static site into dist/: RIDE's browser mode, from the dyalog/ride tag in ride.ref,
 // connected to a Dyalog interpreter that runs in the page. Paths are relative, so the site also
 // works under user.github.io/repo/.
-// Needs git, npm ci, and local/debian.erofs and local/dyalog.ext4 from prepare-guest.sh.
+// Needs git, npm ci, and the disk images and licences prepare-guest.sh puts in local/.
 import { execFileSync } from "node:child_process";
 import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
@@ -80,7 +80,9 @@ const tag = (await readFile(`${here}ride.ref`, "utf8")).trim();
 await need(`${sdk}web.mjs`, "Run npm ci.");
 await need(`${here}local/debian.erofs`, "Run ./prepare-guest.sh.");
 await need(`${here}local/dyalog.ext4`, "Run ./prepare-guest.sh.");
+await need(`${here}local/dotnet.erofs`, "Run ./prepare-guest.sh.");
 await need(`${here}local/dyalog-LICENSE`, "Run ./prepare-guest.sh.");
+await need(`${here}local/dotnet-LICENSE.txt`, "Run ./prepare-guest.sh.");
 await checkoutRide(tag);
 
 await rm(dist, { recursive: true, force: true });
@@ -112,11 +114,14 @@ await cp(`${here}node_modules/fflate/esm/browser.js`, `${dist}rd/vendor/fflate.m
 await writeManifest(dist, {
   distro: await publishImage(`${here}local/debian.erofs`, dist, "debian.erofs"),
   disk: await publishImage(`${here}local/dyalog.ext4`, dist, "dyalog.ext4"),
+  dotnet: await publishImage(`${here}local/dotnet.erofs`, dist, "dotnet.erofs"),
 });
 
 await writeFile(`${dist}THIRD-PARTY-NOTICES.txt`, await buildNotices({ ride, sdk: `${sdk}../`, libraries: Object.keys(LIBRARIES), site: { root: here, names: ["fflate"] } }));
 await mkdir(`${dist}licences`, { recursive: true });
 await cp(`${here}local/dyalog-LICENSE`, `${dist}licences/dyalog.txt`);
+await cp(`${here}local/dotnet-LICENSE.txt`, `${dist}licences/dotnet.txt`);
+await cp(`${here}local/dotnet-THIRD-PARTY-NOTICES.txt`, `${dist}licences/dotnet-third-party-notices.txt`);
 
 // GitHub Pages runs Jekyll by default, which drops paths starting with "_" (_/ and _chunks/).
 await writeFile(`${dist}.nojekyll`, "");

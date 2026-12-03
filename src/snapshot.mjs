@@ -35,7 +35,7 @@ export function rebase(text, current) {
 }
 
 // Resolves to the snapshot ready for createKernel({ restore }), or undefined if none is published.
-export async function loadSnapshot(decodeSnapshot, { snapshot, distro, disk }, fetchImpl = fetch) {
+export async function loadSnapshot(decodeSnapshot, { snapshot, distro, disk, dotnet }, fetchImpl = fetch) {
   const response = await fetchImpl(snapshot, { cache: "no-cache" });
   if (response.status === 404) {
     await response.body?.cancel().catch(() => {});
@@ -47,7 +47,7 @@ export async function loadSnapshot(decodeSnapshot, { snapshot, distro, disk }, f
   if (bytes[0] === 0x1f && bytes[1] === 0x8b) bytes = await gunzip(bytes);
   const saved = decodeSnapshot(bytes);
   const current = new Map();
-  for (const url of [distro, disk]) current.set(fileName(url), await probe(url, fetchImpl));
+  for (const url of [distro, disk, dotnet]) current.set(fileName(url), await probe(url, fetchImpl));
   for (const record of saved.disks) {
     for (const key of ["name", "identity", "stamp"]) {
       if (typeof record[key] === "string") record[key] = rebase(record[key], current);
