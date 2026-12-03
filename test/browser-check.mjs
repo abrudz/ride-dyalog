@@ -725,8 +725,9 @@ try {
       await other.close();
     }
 
-    // .NET: the bridge starts the runtime on the interpreter disk at its first use, and .NET code
-    // works on the guest's files.
+    // .NET: the session runs without the runtime until .NET is first used, then the bridge starts
+    // the runtime from the .NET disk, and .NET code works on the guest's files.
+    await eventually(page, "⎕SH 'grep -c libcoreclr /proc/$PPID/maps || true'", /^ *0 *$/, "a session without the .NET runtime", 0);
     await run(page, "⎕USING←'System' 'System.IO'");
     await eventually(page, "2↑2250⌶0", /^ *1 1 *$/, "the .NET bridge to load");
     await eventually(page, "Environment.Version.Major,(⎕NEW Random 42).Next 100", /^ *10 66 *$/, ".NET 10 to answer");
