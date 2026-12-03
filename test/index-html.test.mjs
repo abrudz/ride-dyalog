@@ -102,6 +102,26 @@ test("adds the boot status overlay", () => {
   assert.match(transformIndex(RIDE_INDEX), /<div id="rdboot"[^>]*>/);
 });
 
+const overlay = (html) => html.slice(html.indexOf('<div id="rdboot"'), html.indexOf('<div id="rdfiles"'));
+
+test("heads the boot overlay with the page's title", () => {
+  const html = transformIndex(RIDE_INDEX);
+  const title = /<title>([^<]+)<\/title>/.exec(html)[1];
+  assert.equal(title, "Dyalog APL in the browser");
+  assert.match(overlay(html), new RegExp(`<h1>${title}</h1>`));
+});
+
+test("shows a spinning indicator in the boot overlay, slower for those who ask for reduced motion", () => {
+  const html = transformIndex(RIDE_INDEX);
+  assert.match(overlay(html), /<div id="rdbootspinner"[^>]*><\/div>/);
+  assert.match(html, /#rdbootspinner\s*\{[^}]*animation:[^}]*infinite/);
+  assert.match(html, /@media \(prefers-reduced-motion: reduce\)\s*\{\s*#rdbootspinner\s*\{[^}]*animation-duration/);
+});
+
+test("adds a hidden first-load message to the boot overlay: what is downloaded, and that it can take a minute", () => {
+  assert.match(overlay(transformIndex(RIDE_INDEX)), /<p id="rdbootfirst" hidden>[^<]*33 MiB[^<]*can take a minute[^<]*<\/p>/);
+});
+
 test("declares the site's favicon by a relative URL, so the browser does not ask the origin root", () => {
   assert.match(transformIndex(RIDE_INDEX), /<link rel="icon" href="favicon\.png">/);
 });
@@ -195,12 +215,17 @@ test("follows the Local folders heading with their path, offers Add local folder
   assert.doesNotMatch(local, /rd-hint/);
 });
 
-test("puts a box for the links to import above the Script box, in the panel's font, not the APL font", () => {
+test("puts a box for the links to import above the Script box, in the panel's font, neither APL nor monospace", () => {
   const [script] = panelParts().sections;
   assert.match(script,
     /<textarea id="rdscriptimport"[^>]*placeholder="URLs to import"[^>]*><\/textarea>\s*<textarea id="rdscript"/);
   assert.match(script, /<textarea id="rdscriptimport"[^>]*spellcheck="false"/);
-  assert.doesNotMatch(transformIndex(RIDE_INDEX), /#rdscriptimport\b[^{]*\{[^}]*font-family:\s*apl\b/);
+  assert.doesNotMatch(transformIndex(RIDE_INDEX), /#rdscriptimport\b[^{]*\{[^}]*font-family:\s*(?:apl\b|monospace)/);
+  assert.match(transformIndex(RIDE_INDEX), /#rdscriptimport\s*\{[^}]*font:\s*inherit/);
+});
+
+test("puts the buttons of the file list's rows in a monospace font", () => {
+  assert.match(transformIndex(RIDE_INDEX), /#rdfiles \.rd-row button\s*\{[^}]*font-family:\s*monospace/);
 });
 
 test("follows the Script box with Permalink and Run, Run at the row's end", () => {
