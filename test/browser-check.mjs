@@ -16,6 +16,7 @@ import { chromium } from "playwright-core";
 import { serve } from "../serve.mjs";
 import { wispServer } from "./wisp-server.mjs";
 import { scriptFromSearch } from "../src/script.mjs";
+import { filesMode } from "../src/files-mode.mjs";
 
 const pages = process.argv.includes("--pages");
 const cold = process.argv.includes("--cold");
@@ -510,6 +511,9 @@ try {
       await ready(page);
       await eventually(page, "⊃⎕NGET 'imported/hello.txt'", /^imported$/, "the imported file in APL");
       if (/import/.test(await page.evaluate(() => location.search))) throw new Error("?import= stayed in the address");
+      // The Script section's Import URL field holds the link, for Permalink.
+      const importField = await page.inputValue("#rdscriptimport");
+      if (importField !== `${linkOrigin}/import-check.zip`) throw new Error(`The Import URL field holds ${JSON.stringify(importField)}`);
     } finally {
       linkServer.close();
     }
@@ -531,11 +535,21 @@ try {
     await page.fill("#rdscript", edited);
     await page.click("#rdscriptrun");
     await until(page, () => /^ *1110 *$/m.test(D.ide.wins[0].me.getValue()), "the Script box's lines to run");
+    // The Import URL field sits between Permalink and Run, on their line.
+    const actions = await page.evaluate(() => ["rdscriptpermalink", "rdscriptimport", "rdscriptrun"]
+      .map((id) => document.getElementById(id).getBoundingClientRect().toJSON()));
+    const oneLine = actions.every((box, i) => box.width > 20 && (i === 0 || box.left >= actions[i - 1].right))
+      && Math.max(...actions.map((box) => box.top)) < Math.min(...actions.map((box) => box.bottom));
+    if (!oneLine) throw new Error(`Permalink, Import URL and Run are laid out as ${JSON.stringify(actions)}`);
+    // Permalink puts the script as q and the field's link as import in the address and the clipboard.
+    const importing = "https://example.org/a b+c%20d.zip?x=1&y=2#top";
+    await page.fill("#rdscriptimport", importing);
     await page.click("#rdscriptpermalink");
     await until(page, () => /copied/i.test(document.getElementById("rdnote").textContent), "the notice that the link was copied");
     const copied = await page.evaluate(() => navigator.clipboard.readText());
     const address = await page.evaluate(() => location.href);
-    if (new URL(copied).href !== address || scriptFromSearch(new URL(address).search) !== edited || !copied.includes("⍳")) {
+    if (new URL(copied).href !== address || scriptFromSearch(new URL(address).search) !== edited || !copied.includes("⍳")
+      || filesMode(new URL(address).search).import !== importing || !copied.includes("import=https://example.org/")) {
       throw new Error(`Permalink copied ${JSON.stringify(copied)} with the address ${address}`);
     }
     console.log(`browser-check: the Script box runs and shares its script after ${elapsed()}`);

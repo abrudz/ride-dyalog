@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { scriptFromSearch, scriptLines, withScript } from "../src/script.mjs";
+import { filesMode } from "../src/files-mode.mjs";
+import { scriptFromSearch, scriptLines, withImport, withScript } from "../src/script.mjs";
 
 const SITE = "https://abrudz.github.io/ride-dyalog/";
 
@@ -65,4 +66,40 @@ test("removes q when the script has no lines", () => {
 test("gives back the script from the address it puts it in", () => {
   const script = "a←1+2 3\n{⍺+⍵}/⍳10\n'100%' 'a&b#c=d'";
   assert.equal(scriptFromSearch(new URL(withScript(SITE, script)).search), script);
+});
+
+const JARVIS = "https://github.com/Dyalog/Jarvis/blob/master/Source/Jarvis.dyalog";
+
+test("puts the import link in the address as import, as written", () => {
+  assert.equal(withImport(SITE, JARVIS), `${SITE}?import=${JARVIS}`);
+});
+
+test("percent-encodes &, #, +, % and spaces in the import link, which the address would read otherwise", () => {
+  assert.equal(withImport(SITE, "https://x.org/a b+c%20d.zip?x=1&y=2#top"), `${SITE}?import=https://x.org/a%20b%2Bc%2520d.zip?x=1%26y=2%23top`);
+});
+
+test("keeps non-ASCII letters in the import link readable", () => {
+  assert.equal(withImport(SITE, "https://x.org/ä/⍳.txt"), `${SITE}?import=https://x.org/ä/⍳.txt`);
+});
+
+test("replaces import in place, keeping the other parameters as written and the fragment", () => {
+  assert.equal(withImport(`${SITE}?cold&import=old&q=⍳3#x`, JARVIS), `${SITE}?cold&import=${JARVIS}&q=⍳3#x`);
+});
+
+test("adds import after the other parameters, keeping a readable script", () => {
+  assert.equal(withImport(withScript(SITE, "⍳3"), JARVIS), `${SITE}?q=⍳3&import=${JARVIS}`);
+});
+
+test("removes import for an empty link", () => {
+  assert.equal(withImport(`${SITE}?import=x&cold`, ""), `${SITE}?cold`);
+  assert.equal(withImport(`${SITE}?import=x`, "  "), SITE);
+});
+
+test("gives back the import link the page reads from the address it puts it in, beside the script", () => {
+  const script = "⎕FIX'Jarvis.dyalog'\nj←⎕NEW Jarvis";
+  for (const link of [JARVIS, "https://x.org/a b+c%20d.zip?x=1&y=2#top", "https://x.org/ä/⍳ 100%.txt", "https://x.org/?q=1&import=2"]) {
+    const search = new URL(withImport(withScript(SITE, script), link)).search;
+    assert.equal(filesMode(search).import, link);
+    assert.equal(scriptFromSearch(search), script);
+  }
 });
