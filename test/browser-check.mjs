@@ -255,12 +255,14 @@ try {
   // The clipboard holds the Script box's permalink.
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, permissions: ["clipboard-read", "clipboard-write"] });
   const page = await context.newPage();
-  // Confirmations (the clear button's, Remove all's) and RIDE's question before leaving a connected page.
+  // Confirmations (the clear button's, Remove all's). Leaving the page must ask nothing; such a
+  // question is recorded with its type, beforeunload, and fails the check where the page is left.
   const dialogs = [];
   page.on("dialog", (dialog) => {
-    dialogs.push(dialog.message());
+    dialogs.push({ type: dialog.type(), message: dialog.message() });
     dialog.accept();
   });
+  const leaving = () => dialogs.filter(({ type, message }) => type === "beforeunload" || /Disconnect from interpreter/.test(message));
   // With the top stack frame, so that known faults can be told apart by where they happen.
   page.on("pageerror", (error) => problems.push(`page error: ${error.message} ${(error.stack ?? "").split("\n")[1]?.trim() ?? ""}`));
   // The console reports failed loads without their URL; the response does not. The relay's answers
@@ -342,6 +344,7 @@ try {
   await saved(page, ["/persist-check.txt", "/persist-check.dws"]);
   await page.reload();
   await ready(page);
+  if (leaving().length) throw new Error(`Reloading a connected page asked ${JSON.stringify(leaving())}`);
   await enter(page, "⎕NEXISTS¨'persist-check.txt' 'persist-check.dws'");
   await until(page, () => /^ *1 1 *$/m.test(D.ide.wins[0].me.getValue()), "the saved files after a reload");
   console.log(`browser-check: files kept across a reload after ${elapsed()}`);
@@ -540,7 +543,7 @@ try {
       const asked = dialogs.length;
       await page.click("#rdfilesremoveall");
       await page.locator("#rdfilesrows .rd-empty").waitFor();
-      if (!dialogs.slice(asked).some((message) => /Remove everything in \/home\/user\/files\?/.test(message))) {
+      if (!dialogs.slice(asked).some(({ message }) => /Remove everything in \/home\/user\/files\?/.test(message))) {
         throw new Error(`Remove all asked ${JSON.stringify(dialogs.slice(asked))}`);
       }
       await eventually(page, "≢⊃⎕NINFO⍠1⊢'/home/user/files/*'", /^ *0 *$/, "an empty working folder after Remove all");
@@ -678,6 +681,7 @@ try {
     }
   }
 
+  if (leaving().length) throw new Error(`Leaving a connected page asked ${JSON.stringify(leaving())}`);
   const unexpected = problems.filter((p) => !KNOWN_NOISE.some((noise) => noise.test(p)));
   if (unexpected.length) throw new Error(`Unexpected errors in the page:\n${unexpected.join("\n")}`);
   console.log(`browser-check: passed (${pages ? "Pages simulation" : "isolation headers"}, ${cold ? "cold" : "default"} start${redeploy ? ", redeployed" : ""})`);

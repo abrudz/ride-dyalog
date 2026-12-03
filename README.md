@@ -18,7 +18,7 @@ Browsers: the VM needs WebAssembly JSPI (Chrome and Edge 137 or later, Firefox 1
 
 ## Your files
 
-Dyalog starts in `/home/user/files`, a folder the page keeps in the browser (IndexedDB). Workspaces saved with `)SAVE`, files written with `⎕NPUT`, and anything else written there are back after a reload, while the interpreter itself starts fresh as before. Deleting files there, from APL or with `⎕SH`, deletes them from the browser too.
+Dyalog starts in `/home/user/files`, a folder the page keeps in the browser (IndexedDB). Workspaces saved with `)SAVE`, files written with `⎕NPUT`, and anything else written there are back after a reload, while the interpreter itself starts fresh as before. The folder is saved when the page is hidden, so the page can be closed or reloaded without a question. Deleting files there, from APL or with `⎕SH`, deletes them from the browser too.
 
 **Files** (first in the menu bar) opens a panel on the left with three sections (Script, Uploaded files, Local folders); RIDE, menu bar included, moves to its right. Uploaded files lists the folder's contents. Upload files, a whole folder, or a zip to extract into it ("Upload zip"), or drop files and folders on the panel (a zip dropped on its own is extracted); download a file, a directory as a zip, or everything ("Download zip"); delete entries, or everything ("Remove all"). Clicking `/home/user/files`, `/home/user/local` or a listed name copies its full path in APL to the clipboard. Code kept as text with Link (`]link.create # myproject`) travels well: download the folder as a zip to continue with desktop Dyalog, and upload it again to continue here. Saved workspaces (`.dws`) work in both directions too.
 
