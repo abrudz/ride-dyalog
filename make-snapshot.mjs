@@ -3,12 +3,16 @@
 // its own URLs), waits until Dyalog is idle at its prompt and saves the VM to
 // dist/disk/dyalog.snapshot.gz. No RIDE client connects first, so the page's RIDE is the
 // interpreter's first client.
+//
+// Dyalog's first start creates its configuration in ~/.dyalog and builds the user command cache,
+// which its session reports ("Rebuilding user command cache... done"). The snapshot is of a second
+// start, which finds both, so a warm start's session does not report a rebuild it never does.
 import { createKernel, encodeSnapshot, MemoryFs } from "unkernel/node";
 import { writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { serve } from "./serve.mjs";
-import { FILES_MOUNT, guestOptions, mountInterpreter, NET_OFF, netSpec, startInterpreter, waitUntilIdle } from "./src/guest.mjs";
+import { FILES_MOUNT, guestOptions, mountInterpreter, NET_OFF, netSpec, startInterpreter, stopInterpreter, waitUntilIdle } from "./src/guest.mjs";
 import { readManifest, writeManifest } from "./src/disk-publish.mjs";
 import { SNAPSHOT_FILE } from "./src/snapshot.mjs";
 
@@ -29,18 +33,24 @@ try {
     net: netSpec(NET_OFF),
   });
   await mountInterpreter(vm);
-  const interpreter = await startInterpreter(vm);
-  await Promise.race([
-    waitUntilIdle(vm, interpreter.pid),
-    interpreter.exited.then((exit) => { throw new Error(`Dyalog ended while starting (${JSON.stringify(exit)})`); }),
-  ]);
+  // The first start's end, which comes after its wait, is not a failure.
+  const idle = (interpreter) => {
+    const ended = interpreter.exited.then((exit) => { throw new Error(`Dyalog ended while starting (${JSON.stringify(exit)})`); });
+    ended.catch(() => {});
+    return Promise.race([waitUntilIdle(vm, interpreter.pid), ended]);
+  };
+  const first = await startInterpreter(vm);
+  await idle(first);
+  const firstAfter = seconds();
+  await stopInterpreter(vm, first);
+  await idle(await startInterpreter(vm));
   const readyAfter = seconds();
   const snapshot = await vm.snapshot({ stop: true });
   vm = undefined;
   const bytes = gzipSync(encodeSnapshot(snapshot), { level: 9 });
   await writeFile(`${dist}disk/${SNAPSHOT_FILE}`, bytes);
   await writeManifest(dist, { snapshot: `disk/${SNAPSHOT_FILE}` });
-  console.log(`Snapshot of Dyalog, idle after ${readyAfter} s: dist/disk/${SNAPSHOT_FILE} ` +
+  console.log(`Snapshot of Dyalog's second start (first idle after ${firstAfter} s), idle after ${readyAfter} s: dist/disk/${SNAPSHOT_FILE} ` +
     `(${(bytes.length / 2 ** 20).toFixed(1)} MiB)`);
 } catch (error) {
   console.error(`make-snapshot: ${error.stack}`);
