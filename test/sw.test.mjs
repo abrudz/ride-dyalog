@@ -9,8 +9,8 @@ const site = "https://abrudz.github.io/ride-dyalog/";
 
 // Runs sw.js against a fake service-worker global; returns a function that sends one request
 // through its fetch handler, with `upstream` playing the host and `tabs` the site's window
-// clients, most recently focused first. A request the worker leaves to the browser resolves to
-// undefined.
+// clients, most recently focused first. The request comes from the tab `client`, or opens a page
+// when `navigate` is set. A request the worker leaves to the browser resolves to undefined.
 function worker(upstream, tabs = []) {
   const listeners = {};
   const self = {
@@ -23,13 +23,17 @@ function worker(upstream, tabs = []) {
         assert.deepEqual({ ...options }, { type: "window", includeUncontrolled: true });
         return tabs;
       },
+      get: async (id) => tabs.find((tab) => tab.id === id),
     },
   };
-  const globals = { self, fetch: upstream, Headers, Request, Response, URL, MessageChannel, setTimeout, clearTimeout };
+  const globals = { self, fetch: upstream, Headers, Request, Response, URL, MessageChannel, setTimeout, clearTimeout, TextDecoder, TextEncoder };
   vm.runInContext(source, vm.createContext(globals));
-  return async (url, init) => {
+  return async (url, init, { client, navigate = false } = {}) => {
     let response;
-    listeners.fetch({ request: new Request(url, init), respondWith: (r) => { response = r; } });
+    const request = new Request(url, init);
+    // The Request constructor refuses mode "navigate"; the browser sets it on the requests that open pages.
+    if (navigate) Object.defineProperty(request, "mode", { value: "navigate" });
+    listeners.fetch({ request, clientId: client?.id ?? "", respondWith: (r) => { response = r; } });
     return response;
   };
 }
@@ -37,9 +41,11 @@ function worker(upstream, tabs = []) {
 // A tab of the site at `url`. `answer(message)` plays its page's relay (relay.mjs): it accepts
 // the request at once and posts what `answer` returns. A tab without `answer` never replies, as
 // a page from before the relay.
+let tabs = 0;
 function tab(url, answer) {
   const seen = [];
   return {
+    id: `tab-${++tabs}`,
     url,
     type: "window",
     seen,
@@ -197,4 +203,62 @@ test("leaves other paths, and port numbers outside 1 to 65535, to the host", asy
     assert.equal(response.headers.get("cross-origin-embedder-policy"), "require-corp", path);
   }
   assert.equal(ride.seen.length, 0);
+});
+
+test("relays a request from a page served through the relay to an absolute path of the site to that page's server", async () => {
+  const page = tab(`${site}port/8080/`);
+  const ride = tab(site, served("olleh"));
+  const response = await worker(host, [page, ride])("https://abrudz.github.io/Exec?x=1", { method: "POST", body: "\"hello\"" }, { client: page });
+  assert.equal(await response.text(), "olleh");
+  const [message] = ride.seen;
+  assert.deepEqual([message.port, message.path, message.method], [8080, "/Exec?x=1", "POST"]);
+  assert.equal(new TextDecoder().decode(message.body), "\"hello\"");
+  assert.equal(page.seen.length, 0);
+});
+
+test("leaves the site's own pages' requests, and a relayed page's requests to other sites, to the host", async () => {
+  const page = tab(`${site}port/8080/`);
+  const ride = tab(site, served("relayed"));
+  const send = worker(host, [page, ride]);
+  for (const [url, client] of [[`${site}rd/page.mjs`, ride], [`${site}rd/page.mjs`, undefined], ["https://example.com/Exec", page]]) {
+    const response = await send(url, undefined, { client });
+    assert.equal(response.headers.get("cross-origin-embedder-policy"), "require-corp", url);
+  }
+  assert.equal(ride.seen.length, 0);
+});
+
+const html = (body) => served(body, { headers: [["content-type", "text/html; charset=utf-8"]] });
+const SCRIPT = /<script>[\s\S]*?<\/script>/;
+
+test("adds a script to a page served through the relay after its head tag, and leaves the page otherwise as it was", async () => {
+  const page = "<!DOCTYPE html><html><head><title>⍝ page</title></head><body><a href=\"/x\">x</a></body></html>";
+  const response = await worker(host, [tab(site, html(page))])(`${site}port/8080/`, undefined, { navigate: true });
+  const body = await response.text();
+  assert.match(body, /^<!DOCTYPE html><html><head><script>/);
+  assert.equal(body.replace(SCRIPT, ""), page);
+});
+
+test("puts the script after the html tag, after the doctype, or first, when the page has no head tag", async () => {
+  for (const [page, before] of [
+    ["<html lang=\"en\"><body>x</body></html>", "<html lang=\"en\">"],
+    ["<!doctype html><header>h</header>", "<!doctype html>"],
+    ["<p>x</p>", ""],
+  ]) {
+    const response = await worker(host, [tab(site, html(page))])(`${site}port/8080/`, undefined, { navigate: true });
+    const body = await response.text();
+    assert.ok(body.startsWith(`${before}<script>`), page);
+    assert.equal(body.replace(SCRIPT, ""), page);
+  }
+});
+
+test("adds the script only to pages being opened: not to other types, to HTML a page fetches, or to compressed bodies", async () => {
+  const page = "<!DOCTYPE html><html><head></head></html>";
+  for (const [answer, navigate] of [
+    [served(page), true],
+    [html(page), false],
+    [served(page, { headers: [["content-type", "text/html"], ["content-encoding", "gzip"]] }), true],
+  ]) {
+    const response = await worker(host, [tab(site, answer)])(`${site}port/8080/`, undefined, { navigate });
+    assert.equal(await response.text(), page);
+  }
 });
