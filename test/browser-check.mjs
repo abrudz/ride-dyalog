@@ -128,9 +128,10 @@ async function eventually(page, line, pattern, what, timeoutMs = 15_000) {
   }
 }
 
-// Waits until the page's IndexedDB store holds these paths of the working folder.
-async function saved(page, paths) {
-  await until(page, async (wanted) => {
+// Waits until the page's IndexedDB store holds these paths of the working folder, and none of
+// the absent ones.
+async function saved(page, paths, { absent = [] } = {}) {
+  await until(page, async ([wanted, unwanted]) => {
     const db = await new Promise((resolve, reject) => {
       const request = indexedDB.open("ride-dyalog-files");
       request.onsuccess = () => resolve(request.result);
@@ -141,8 +142,8 @@ async function saved(page, paths) {
       request.onsuccess = () => resolve(request.result);
     });
     db.close();
-    return wanted.every((path) => keys.includes(path));
-  }, `${paths.join(", ")} to be saved`, paths);
+    return wanted.every((path) => keys.includes(path)) && !unwanted.some((path) => keys.includes(path));
+  }, `${[...paths, ...absent.map((path) => `the removal of ${path}`)].join(", ")} to be saved`, [paths, absent]);
 }
 
 // While the Files panel is open it spans the window's height at the left, and RIDE's menu bar,
@@ -558,14 +559,31 @@ try {
       await page.locator("#rdfiles").waitFor({ state: "hidden" });
       await besidePanel(page, false);
 
-      // ?import= puts a linked zip's files in the folder, then leaves the address.
-      await page.goto(`${url}?import=${encodeURIComponent(`${linkOrigin}/import-check.zip`)}`);
+      // ?import= puts a linked zip's files in the folder. The link stays in the address and in the
+      // Script section's Import URL field, for Permalink.
+      const importing = `${linkOrigin}/import-check.zip`;
+      const importLink = `${url}?import=${encodeURIComponent(importing)}`;
+      const keepsLink = async (when) => {
+        const [field, search] = await page.evaluate(() => [document.getElementById("rdscriptimport").value, location.search]);
+        if (field !== importing || filesMode(search).import !== importing) {
+          throw new Error(`${when}, the Import URL field holds ${JSON.stringify(field)} and the address ${search}`);
+        }
+      };
+      await page.goto(importLink);
       await ready(page);
       await eventually(page, "⊃⎕NGET 'imported/hello.txt'", /^imported$/, "the imported file in APL");
-      if (/import/.test(await page.evaluate(() => location.search))) throw new Error("?import= stayed in the address");
-      // The Script section's Import URL field holds the link, for Permalink.
-      const importField = await page.inputValue("#rdscriptimport");
-      if (importField !== `${linkOrigin}/import-check.zip`) throw new Error(`The Import URL field holds ${JSON.stringify(importField)}`);
+      await keepsLink("After ?import=");
+      // A reload keeps the link but does not import it again over the kept files.
+      await run(page, "⎕NDELETE 'imported/hello.txt'");
+      await saved(page, [], { absent: ["/imported/hello.txt"] });
+      await page.reload();
+      await ready(page);
+      await keepsLink("After a reload");
+      await eventually(page, "⎕NEXISTS 'imported/hello.txt'", /^ *0 *$/, "the deleted file not imported again by a reload");
+      // Opening a link with ?import= imports it again.
+      await page.goto(`${importLink}&again`);
+      await ready(page);
+      await eventually(page, "⊃⎕NGET 'imported/hello.txt'", /^imported$/, "the file imported again when a link is opened");
     } finally {
       linkServer.close();
     }
