@@ -68,9 +68,9 @@ const OVERLAY_STYLE = `<style>
     #rdfiles .rd-import { display: flex; gap: 0.3em; }
     #rdfiles .rd-import input { flex: 1; min-width: 0; font: inherit; padding: 0.15em 0.3em; border: 1px solid #aaa;
       border-radius: 3px; background: #fff; color: inherit; }
-    /* The Script row: Permalink, and Run at its end. */
+    /* The Script row: Permalink, and Run at its end (#rdfiles button sets every button's margin). */
     #rdfiles .rd-script .rd-actions { flex-wrap: nowrap; }
-    #rdscriptrun { margin-left: auto; }
+    #rdfiles #rdscriptrun { margin-left: auto; }
     /* Uploaded files takes the panel's spare height, for its list. */
     #rdfiles .rd-uploaded { flex: 1; min-height: 14em; }
     #rdfiles .rd-tree { overflow: auto; border: 1px solid #ddd; background: #fff; }

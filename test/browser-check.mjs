@@ -622,13 +622,14 @@ try {
       await page.fill("#rdscript", edited);
       await page.click("#rdscriptrun");
       await until(page, () => /^ *1110 *$/m.test(D.ide.wins[0].me.getValue()), "the Script box's lines to run");
-      // The box of links to import sits above the Script box, in the panel's font; Permalink and Run
-      // follow on one line.
+        // The box of links to import sits above the Script box, in the panel's font; Permalink and Run
+      // follow on one line, at its start and its end.
       const [links, box, permalink, runButton] = await page.evaluate(() => ["rdscriptimport", "rdscript", "rdscriptpermalink", "rdscriptrun"]
         .map((id) => document.getElementById(id).getBoundingClientRect().toJSON()));
       const linksFont = await page.evaluate(() => getComputedStyle(document.getElementById("rdscriptimport")).fontFamily);
       if (!(links.bottom <= box.top && links.width > 100 && Math.abs(links.width - box.width) < 2
-        && permalink.top >= box.bottom && runButton.left >= permalink.right && runButton.top < permalink.bottom) || /\bapl\b/i.test(linksFont)) {
+        && permalink.top >= box.bottom && Math.abs(permalink.left - box.left) < 2 && Math.abs(runButton.right - box.right) < 2
+        && runButton.top < permalink.bottom) || /\bapl\b/i.test(linksFont)) {
         throw new Error(`The Script section is laid out as ${JSON.stringify({ links, box, permalink, runButton, linksFont })}`);
       }
       // Run imports the box's links, loading a source file, and then runs the script's lines.
