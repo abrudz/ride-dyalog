@@ -79,6 +79,13 @@ export async function attachInterpreter(vm, { timeoutMs = 30_000, retryMs = 100 
   return { pid, exited };
 }
 
+// Ends the interpreter with SIGKILL, so that it writes nothing on the way out (its session log,
+// which a later start would show), and resolves with its exit once it has gone.
+export async function stopInterpreter(vm, { pid, exited }) {
+  await vm.exec("kill", ["-KILL", String(pid)], { signal: AbortSignal.timeout(10_000) });
+  return exited;
+}
+
 function parseExitReport(text) {
   const clean = text.replace(/\x1b\[[0-9;?]*[A-Za-z]|\x1b[=>M]/g, "").replace(/\r/g, "");
   const status = /\[exit (\d+)\]\s*$/.exec(clean);

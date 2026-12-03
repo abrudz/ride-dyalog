@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { attachInterpreter, connectRide, FILES_MOUNT, mountInterpreter, NET_OFF, netSpec, RIDE_PORT, startInterpreter, waitUntilIdle } from "../src/guest.mjs";
+import { attachInterpreter, connectRide, FILES_MOUNT, mountInterpreter, NET_OFF, netSpec, RIDE_PORT, startInterpreter, stopInterpreter, waitUntilIdle } from "../src/guest.mjs";
 
 function refused() {
   return Object.assign(new Error("connection refused"), { code: "ECONNREFUSED" });
@@ -120,6 +120,19 @@ test("reports the interpreter's exit status and the end of its terminal output",
   const { exited } = await startInterpreter(vm);
   vm.endInterpreter("\x1b[?1049h\x1b[1;1HDyalog failed\x1b[0m\r\n[exit 3]\n");
   assert.deepEqual(await exited, { exitCode: 3, output: "Dyalog failed" });
+});
+
+test("stops the interpreter without letting it save anything, and waits for its end", async () => {
+  const vm = fakeVm();
+  const interpreter = await startInterpreter(vm);
+  let ended = false;
+  const stopping = stopInterpreter(vm, interpreter).then((exit) => { ended = true; return exit; });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  const kill = vm.calls.exec.find((c) => c.file === "kill");
+  assert.deepEqual(kill?.args, ["-KILL", "42"]);
+  assert.equal(ended, false);
+  vm.endInterpreter("[exit 137]\n");
+  assert.deepEqual(await stopping, { exitCode: 137, output: "" });
 });
 
 test("connects to the RIDE port once the server accepts", async () => {
