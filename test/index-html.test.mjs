@@ -135,3 +135,13 @@ test("adds Import from URL to the Files panel, with a hidden field for the link"
   assert.match(panel, /<form id="rdfilesimportform"[^>]*hidden[^>]*>/);
   assert.match(panel, /<input id="rdfilesurl" type="url"[^>]*required/);
 });
+
+test("adds a Script box in RIDE's APL font, with Permalink and Run, to the Files panel", () => {
+  const html = transformIndex(RIDE_INDEX);
+  const panel = filesPanel(html);
+  assert.match(panel, /<label for="rdscript">Script<\/label>/);
+  assert.match(panel, /<textarea id="rdscript"[^>]*spellcheck="false"/);
+  assert.match(panel, /<button id="rdscriptpermalink" type="button">Permalink<\/button>/);
+  assert.match(panel, /<button id="rdscriptrun" type="button">Run<\/button>/);
+  assert.match(html, /#rdscript\s*\{[^}]*font-family:\s*apl\b/);
+});
