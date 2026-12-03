@@ -283,8 +283,14 @@ addFilesMenu(D, () => filesPanel.toggle());
 const localFolders = createLocalFolders({ mount: (path, fs) => runtime.mount(path, fs) });
 window.rideDyalogMountLocal = (handle) => localFolders.mountHandle(handle);
 
-// Other tabs of the site reach HTTP servers in this tab's guest at <site>/port/<n>/ (sw.js).
-if ("serviceWorker" in navigator) serveRelay(navigator.serviceWorker, (port, path, init) => runtime.request(port, path, init));
+// Other tabs of the site reach HTTP servers in this tab's guest at <site>/port/<n>/ (sw.js). The
+// nudge is RIDE's request for the SI stack, which RIDE itself sends; its reply only refreshes the
+// status bar's ⎕SI count.
+if ("serviceWorker" in navigator) {
+  serveRelay(navigator.serviceWorker, (port, path, init) => runtime.request(port, path, init), {
+    nudge: () => globalThis.D?.send?.("GetSIStack", {}),
+  });
+}
 
 if (assets && await window.rideDyalogIsolation !== "reloading") {
   runtime.start().catch(() => {});
