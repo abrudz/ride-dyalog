@@ -44,6 +44,13 @@ export function removePath(fs, path, changed) {
   changed([path]);
 }
 
+// Removes everything in the folder, reporting the paths at its top.
+export function removeAll(fs, changed) {
+  const paths = fs.list("/").map((name) => join("/", name));
+  for (const path of paths) fs.rm(path, { recursive: true });
+  changed(paths);
+}
+
 // Entries of the tree under `path`: directories first, each followed by its contents, then files.
 export function listTree(fs, path = "/", depth = 0) {
   const names = fs.list(path).sort();

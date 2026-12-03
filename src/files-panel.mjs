@@ -1,10 +1,12 @@
 // The Files panel, and its Uploaded files section: the working folder as a tree, uploads (files, a
 // folder, a zip to extract, files or folders dropped on the panel), imports from a link, and
-// downloads (a file, a directory or everything as a zip). Its Script section is wired in page.mjs
-// and its Local folders section in local-folders.mjs. The panel spans the window's height at the
+// downloads (a file, a directory or everything as a zip), and Remove all. Its Script section is
+// wired in page.mjs and its Local folders section in local-folders.mjs. Elements marked with
+// copyable, in any section, copy their path when clicked. The panel spans the window's height at the
 // left; while it is open the page has the class rd-files-open, which lays out RIDE to its right
 // (index-html.mjs).
-import { extractZip, listTree, removePath, writeDropped, writeFiles, zipPath } from "./folder-ops.mjs";
+import { extractZip, listTree, removeAll, removePath, writeDropped, writeFiles, zipPath } from "./folder-ops.mjs";
+import { FILES_MOUNT } from "./guest.mjs";
 
 // The folder is held in memory as well as in IndexedDB.
 const LARGE = 200 * 1024 * 1024;
@@ -51,9 +53,17 @@ async function droppedFiles(transfer) {
   return files;
 }
 
+// Makes `element` copy `path` (its full path in APL) when clicked, or on Enter or Space.
+export function copyable(element, path) {
+  element.dataset.copy = path;
+  element.tabIndex = 0;
+  element.setAttribute("role", "button");
+  return element;
+}
+
 // importUrl(link) brings a link's file into the folder and reports how it went; it resolves to
-// whether the import succeeded.
-export function createFilesPanel({ fs, changed, importUrl, onError = (error) => alert(error.message) }) {
+// whether the import succeeded. copyPath(path) puts a path on the clipboard and says so.
+export function createFilesPanel({ fs, changed, importUrl, copyPath, onError = (error) => alert(error.message) }) {
   const el = (id) => document.getElementById(id);
   const panel = el("rdfiles");
   // The list's rows; the drop hint after them stays.
@@ -73,8 +83,8 @@ export function createFilesPanel({ fs, changed, importUrl, onError = (error) => 
       row.className = `rd-row rd-${entry.type}`;
       row.dataset.path = entry.path;
       row.style.paddingLeft = `${0.3 + entry.depth}em`;
-      const name = Object.assign(document.createElement("span"), { className: "rd-name", textContent: entry.name, title: entry.path });
-      row.append(name);
+      const path = FILES_MOUNT + entry.path;
+      row.append(copyable(Object.assign(document.createElement("span"), { className: "rd-name", textContent: entry.name, title: path }), path));
       if (entry.type === "file") row.append(Object.assign(document.createElement("span"), { className: "rd-size", textContent: formatSize(entry.size) }));
       const save = Object.assign(document.createElement("button"), {
         type: "button", className: "rd-download", textContent: "↓",
@@ -134,6 +144,23 @@ export function createFilesPanel({ fs, changed, importUrl, onError = (error) => 
     render();
   }));
   el("rdfilesdownloadall").addEventListener("click", guarded(() => download(zipPath(fs, "/"), "files.zip", "application/zip")));
+  el("rdfilesremoveall").addEventListener("click", guarded(() => {
+    if (!fs.list("/").length || !confirm(`Remove everything in ${FILES_MOUNT}?`)) return;
+    removeAll(fs, changed);
+    render();
+  }));
+
+  const copyTarget = (event) => event.target.closest?.("[data-copy]");
+  panel.addEventListener("click", (event) => {
+    const target = copyTarget(event);
+    if (target) copyPath(target.dataset.copy);
+  });
+  panel.addEventListener("keydown", (event) => {
+    const target = copyTarget(event);
+    if (!target || (event.key !== "Enter" && event.key !== " ")) return;
+    event.preventDefault();
+    copyPath(target.dataset.copy);
+  });
 
   // A successful import empties the field; a failed one leaves the link to correct or retry.
   const importForm = el("rdfilesimportform");

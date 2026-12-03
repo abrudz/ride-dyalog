@@ -57,6 +57,8 @@ const OVERLAY_STYLE = `<style>
     #rdfiles .rd-heading { margin: 0; }
     #rdfiles .rd-heading strong, #rdfiles .rd-heading label { font-weight: 600; color: inherit; }
     #rdfiles .rd-heading span, #rdfiles .rd-heading code { opacity: 0.7; }
+    /* Paths, and names in the lists, that copy their full path in APL when clicked (files-panel.mjs). */
+    #rdfiles [data-copy] { cursor: pointer; }
     #rdfiles .rd-actions { display: flex; flex-wrap: wrap; gap: 0.3em; }
     /* The page's buttons look alike: those in the panel's sections, file pickers (labels) and the
        lists' buttons included, and those of the boot overlay and the update notice. */
@@ -119,7 +121,7 @@ const OVERLAY = `<div id="rdboot" role="status" aria-live="polite">
     </div>
   </section>
   <section class="rd-uploaded">
-    <p class="rd-heading"><strong>Uploaded files</strong> <code id="rdfileswhere">/home/user/files</code></p>
+    <p class="rd-heading"><strong>Uploaded files</strong> <code id="rdfileswhere" data-copy="/home/user/files" tabindex="0" role="button">/home/user/files</code></p>
     <div class="rd-actions">
       <label>Upload files<input id="rdfilesupload" type="file" multiple hidden></label>
       <label>Upload folder<input id="rdfilesfolder" type="file" webkitdirectory hidden></label>
@@ -130,10 +132,10 @@ const OVERLAY = `<div id="rdboot" role="status" aria-live="polite">
       <button type="submit">Import from URL</button>
     </form>
     <div id="rdfilestree" class="rd-tree"><div id="rdfilesrows"></div><p class="rd-drop">Drop files or folders here to upload them.</p></div>
-    <div class="rd-actions"><button id="rdfilesdownloadall" type="button">Download zip</button></div>
+    <div class="rd-actions"><button id="rdfilesdownloadall" type="button">Download zip</button><button id="rdfilesremoveall" type="button">Remove all</button></div>
   </section>
   <section id="rdlocal" hidden>
-    <p class="rd-heading"><strong>Local folders</strong> <code>/home/user/local</code></p>
+    <p class="rd-heading"><strong>Local folders</strong> <code id="rdlocalwhere" data-copy="/home/user/local" tabindex="0" role="button">/home/user/local</code></p>
     <div class="rd-actions"><button id="rdlocalopen" type="button">Add local folder</button></div>
     <div id="rdlocallist" class="rd-tree"></div>
   </section>

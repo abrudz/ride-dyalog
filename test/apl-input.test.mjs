@@ -56,6 +56,12 @@ test("uses the prefix key it is given", () => {
   assert.equal(type("`i", { using: less }), "`i");
 });
 
+test("combines a prefix composed through a dead key with the key typed after it", () => {
+  const input = prefixInput();
+  assert.equal(input({ inputType: "insertCompositionText", data: "`", value: "`", caret: 1 }, keys), null);
+  assert.deepEqual(input({ inputType: "insertText", data: "i", value: "`i", caret: 2 }, keys), { from: 0, to: 2, text: "⍳" });
+});
+
 test("does not combine a pasted prefix with the key typed after it", () => {
   const input = prefixInput();
   assert.equal(input({ inputType: "insertFromPaste", data: "`", value: "`", caret: 1 }, keys), null);
