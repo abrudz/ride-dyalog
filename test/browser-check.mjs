@@ -175,14 +175,17 @@ async function besidePanel(page, open) {
   }
 }
 
+// What tells the page's own buttons from RIDE's, which are bold, upper case and filled with a gradient.
+const BUTTON_LOOK = ["borderTopStyle", "borderTopWidth", "borderTopColor", "borderRadius", "backgroundColor", "backgroundImage",
+  "fontWeight", "textTransform"];
+
 // Every shown button in the Files panel but its close button (file pickers are labels) looks like
 // Download zip, the lists' buttons included; the sections' headings have the panel's text colour
 // (RIDE's themes colour labels); the local folders are listed like the files; and the drop hint
 // sits inside the file list at its bottom edge.
 async function panelLooks(page) {
-  const faults = await page.evaluate(() => {
+  const faults = await page.evaluate((BUTTON) => {
     const style = (element, properties) => properties.map((name) => getComputedStyle(element)[name]).join(" ");
-    const BUTTON = ["borderTopStyle", "borderTopWidth", "borderTopColor", "borderRadius", "backgroundColor"];
     const reference = style(document.getElementById("rdfilesdownloadall"), BUTTON);
     const found = [...document.querySelectorAll("#rdfiles button:not(#rdfilesclose), #rdfiles .rd-actions label")]
       .filter((element) => element.offsetParent && style(element, BUTTON) !== reference)
@@ -201,7 +204,7 @@ async function panelLooks(page) {
       found.push(`drop hint ${JSON.stringify(hint)} in the file list ${JSON.stringify(box)}`);
     }
     return found;
-  });
+  }, BUTTON_LOOK);
   if (faults.length) throw new Error(`The Files panel's sections do not look as intended: ${faults.join("; ")}`);
 }
 
@@ -329,8 +332,13 @@ try {
     await expectLine(page, exists(["persist-check.txt", "transient-check.txt"]), /^ *1 0 *$/, "saved files back, the transient one not kept");
     console.log(`browser-check: ?transient neither loads nor keeps files after ${elapsed()}`);
 
-    // The boot overlay's button clears the saved files after confirmation, then reloads.
+    // The boot overlay's button clears the saved files after confirmation, then reloads. It looks
+    // like the Files panel's buttons rather than RIDE's.
     await page.goto(url);
+    await page.locator("#rdbootclear").waitFor({ state: "visible" });
+    const [clearLook, panelButtonLook] = await page.evaluate((properties) => ["rdbootclear", "rdfilesdownloadall"]
+      .map((id) => properties.map((name) => getComputedStyle(document.getElementById(id))[name]).join(" ")), BUTTON_LOOK);
+    if (clearLook !== panelButtonLook) throw new Error(`The overlay's button looks like ${clearLook}, the panel's like ${panelButtonLook}`);
     await Promise.all([page.waitForEvent("load"), page.click("#rdbootclear")]);
     await ready(page);
     await expectLine(page, exists(["persist-check.txt", "persist-check.dws"]), /^ *0 0 *$/, "no saved files after clearing");
@@ -373,13 +381,18 @@ try {
     await page.setInputFiles("#rdfileszip", { name: "folder.zip", mimeType: "application/zip", buffer: archive });
     await eventually(page, exists(["out.txt", "uploaded.txt"]), /^ *1 1 *$/, "the folder restored from its zip");
 
-    const dropped = await page.evaluateHandle(() => {
+    // A zip dropped on its own is extracted; other dropped files are written as they are.
+    const droppedZip = [...zipSync({ "unzipped/inner.txt": new TextEncoder().encode("unzipped") })];
+    const dropped = await page.evaluateHandle((zip) => {
       const transfer = new DataTransfer();
       transfer.items.add(new File(["dropped"], "dropped.txt"));
+      transfer.items.add(new File([new Uint8Array(zip)], "dropped.zip"));
       return transfer;
-    });
+    }, droppedZip);
     await page.dispatchEvent("#rdfiles", "drop", { dataTransfer: dropped });
     await eventually(page, "⊃⎕NGET 'dropped.txt'", /^dropped$/, "the dropped file in APL");
+    await eventually(page, "⊃⎕NGET 'unzipped/inner.txt'", /^unzipped$/, "the dropped zip's file in APL");
+    await expectLine(page, exists(["dropped.zip"]), /^ *0 *$/, "no dropped zip, only its contents");
     console.log(`browser-check: the Files panel moves files in and out after ${elapsed()}`);
 
     // Folders on disk, where the browser has the File System Access API. A folder of the browser's

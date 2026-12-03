@@ -146,7 +146,7 @@ test("gives the Files panel the sections Script, Uploaded files and Local folder
 
 test("follows the Script heading with when the script runs", () => {
   const [script] = panelParts().sections;
-  assert.match(script, /<p class="rd-heading"><label for="rdscript">Script<\/label> <span>runs when [^<]+<\/span><\/p>/);
+  assert.match(script, /<p class="rd-heading"><label for="rdscript">Script<\/label> <span>runs when its permalink is opened<\/span><\/p>/);
 });
 
 test("follows the Uploaded files heading with the working folder's path", () => {

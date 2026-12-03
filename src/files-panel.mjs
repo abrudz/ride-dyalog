@@ -4,7 +4,7 @@
 // and its Local folders section in local-folders.mjs. The panel spans the window's height at the
 // left; while it is open the page has the class rd-files-open, which lays out RIDE to its right
 // (index-html.mjs).
-import { extractZip, listTree, removePath, writeFiles, zipPath } from "./folder-ops.mjs";
+import { extractZip, listTree, removePath, writeDropped, writeFiles, zipPath } from "./folder-ops.mjs";
 
 // The folder is held in memory as well as in IndexedDB.
 const LARGE = 200 * 1024 * 1024;
@@ -103,11 +103,12 @@ export function createFilesPanel({ fs, changed, importUrl, onError = (error) => 
     pending = setTimeout(render, 200);
   });
 
-  async function add(list) {
+  // `write` puts the files in the folder: writeFiles, or writeDropped for a drop.
+  async function add(list, write = writeFiles) {
     const total = list.reduce((sum, { file }) => sum + file.size, 0);
     if (total > LARGE && !confirm(`Upload ${formatSize(total)}? The folder is kept in this browser's memory and storage.`)) return;
     const entries = await Promise.all(list.map(async ({ path, file }) => ({ path: join("/", path), data: new Uint8Array(await file.arrayBuffer()) })));
-    writeFiles(fs, entries, changed);
+    write(fs, entries, changed);
     render();
   }
 
@@ -161,7 +162,7 @@ export function createFilesPanel({ fs, changed, importUrl, onError = (error) => 
   panel.addEventListener("drop", guarded(async (event) => {
     event.preventDefault();
     panel.classList.remove("rd-dropping");
-    await add(await droppedFiles(event.dataTransfer));
+    await add(await droppedFiles(event.dataTransfer), writeDropped);
   }));
 
   function toggle(show = !open) {

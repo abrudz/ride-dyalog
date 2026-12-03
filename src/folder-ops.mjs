@@ -24,6 +24,21 @@ export function writeFiles(fs, entries, changed) {
   changed(paths);
 }
 
+// A zip begins with a local file header.
+export const isZip = (bytes) => bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04;
+
+// Files dropped on the Files panel, with paths in the folder's root. A zip dropped on its own
+// (directly in the root, not inside a dropped folder), named .zip and holding a zip, is extracted
+// there, as Upload zip does; zip-format files with other names (.xlsx, .docx) are files to keep.
+export function writeDropped(fs, entries, changed) {
+  const files = [];
+  for (const entry of entries) {
+    if (parentOf(entry.path) === "/" && /\.zip$/i.test(entry.path) && isZip(entry.data)) extractZip(fs, "/", entry.data, changed);
+    else files.push(entry);
+  }
+  writeFiles(fs, files, changed);
+}
+
 export function removePath(fs, path, changed) {
   fs.rm(path, { recursive: true });
   changed([path]);

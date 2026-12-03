@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { unzipSync, zipSync } from "fflate";
 import { MemoryFs } from "unkernel/node";
-import { extractZip, listTree, removePath, writeFiles, zipPath } from "../src/folder-ops.mjs";
+import { extractZip, isZip, listTree, removePath, writeDropped, writeFiles, zipPath } from "../src/folder-ops.mjs";
 
 const bytes = (text) => new TextEncoder().encode(text);
 const text = (data) => new TextDecoder().decode(data);
@@ -79,4 +79,39 @@ test("removes a file, or a folder with everything in it, and reports the path", 
   removePath(fs, "/x.txt", r.changed);
   assert.deepEqual(fs.list("/"), []);
   assert.deepEqual(r.calls, ["/d", "/x.txt"]);
+});
+
+test("recognises a zip by its first bytes", () => {
+  assert.equal(isZip(zipSync({ "a.txt": bytes("a") })), true);
+  assert.equal(isZip(bytes("PK not a zip")), false);
+  assert.equal(isZip(new Uint8Array()), false);
+});
+
+test("extracts a zip dropped on its own into the folder, and writes the other dropped files", () => {
+  const fs = new MemoryFs();
+  const r = recorder();
+  const archive = zipSync({ "proj/main.aplf": bytes("main"), "readme.txt": bytes("r") });
+  writeDropped(fs, [{ path: "/Project.ZIP", data: archive }, { path: "/notes.txt", data: bytes("n") }], r.changed);
+  assert.equal(fs.readText("/proj/main.aplf"), "main");
+  assert.equal(fs.readText("/readme.txt"), "r");
+  assert.equal(fs.readText("/notes.txt"), "n");
+  assert.equal(fs.exists("/Project.ZIP"), false);
+  for (const path of ["/proj", "/proj/main.aplf", "/readme.txt", "/notes.txt"]) assert.ok(r.calls.includes(path), path);
+});
+
+test("writes a zip inside a dropped folder as it is", () => {
+  const fs = new MemoryFs();
+  const archive = zipSync({ "inner.txt": bytes("i") });
+  writeDropped(fs, [{ path: "/backup/old.zip", data: archive }], () => {});
+  assert.deepEqual(fs.readFile("/backup/old.zip"), archive);
+  assert.equal(fs.exists("/inner.txt"), false);
+});
+
+test("writes a dropped file named .zip that is not a zip, and a zip-format file with another name, as they are", () => {
+  const fs = new MemoryFs();
+  const sheet = zipSync({ "xl/workbook.xml": bytes("<workbook/>") });
+  writeDropped(fs, [{ path: "/broken.zip", data: bytes("not a zip") }, { path: "/book.xlsx", data: sheet }], () => {});
+  assert.equal(fs.readText("/broken.zip"), "not a zip");
+  assert.deepEqual(fs.readFile("/book.xlsx"), sheet);
+  assert.equal(fs.exists("/xl"), false);
 });

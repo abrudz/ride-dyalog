@@ -2,9 +2,7 @@
 // (recognised by its first bytes) is extracted; anything else is saved under the link's file name.
 // The server must allow cross-origin requests; links to files on github.com are fetched from
 // raw.githubusercontent.com, which does.
-import { extractZip, writeFiles } from "./folder-ops.mjs";
-
-const isZip = (bytes) => bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04;
+import { extractZip, isZip, writeFiles } from "./folder-ops.mjs";
 
 // github.com allows no cross-origin requests: a file's page (/blob/) is HTML, and GitHub's raw link
 // (/raw/) redirects to raw.githubusercontent.com with an empty Access-Control-Allow-Origin, which
