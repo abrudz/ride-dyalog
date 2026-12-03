@@ -24,8 +24,8 @@ test("refuses a snapshot that names an unknown disk", () => {
   assert.throws(() => rebase("base http://h/disk/other.img 4096 \"x\"", current), /unknown disk/);
 });
 
-// A server holding a snapshot and two disks, answering the requests loadSnapshot makes.
-function site({ snapshot, snapshotStatus = 200, sizes = { "debian.erofs": 100, "dyalog.ext4": 200 } } = {}) {
+// A server holding a snapshot and three disks, answering the requests loadSnapshot makes.
+function site({ snapshot, snapshotStatus = 200, sizes = { "debian.erofs": 100, "dyalog.ext4": 200, "dotnet.erofs": 300 } } = {}) {
   const requests = [];
   const fetchImpl = async (url, init = {}) => {
     requests.push(url);
@@ -44,11 +44,13 @@ const assets = {
   snapshot: "https://h.test/site/disk/dyalog.snapshot.gz",
   distro: "https://h.test/site/disk/debian.erofs",
   disk: "https://h.test/site/disk/dyalog.ext4",
+  dotnet: "https://h.test/site/disk/dotnet.erofs",
 };
 const saved = () => ({
   disks: [
     { name: "wda", identity: "base http://127.0.0.1:9/disk/debian.erofs 100 \"old\"", stamp: "base http://127.0.0.1:9/disk/debian.erofs 100 \"old\"" },
     { name: "wdb", identity: "base http://127.0.0.1:9/disk/dyalog.ext4 200 \"old\"" },
+    { name: "wdc", identity: "base http://127.0.0.1:9/disk/dotnet.erofs 300 \"old\"" },
   ],
 });
 const encode = (value) => new TextEncoder().encode(JSON.stringify(value));
@@ -65,15 +67,16 @@ test("decompresses a gzip snapshot and points its disks at the served files", as
   assert.equal(snapshot.disks[0].identity, "base https://h.test/site/disk/debian.erofs 100 \"debian.erofs\"");
   assert.equal(snapshot.disks[0].stamp, "base https://h.test/site/disk/debian.erofs 100 \"debian.erofs\"");
   assert.equal(snapshot.disks[1].identity, "base https://h.test/site/disk/dyalog.ext4 200 \"dyalog.ext4\"");
+  assert.equal(snapshot.disks[2].identity, "base https://h.test/site/disk/dotnet.erofs 300 \"dotnet.erofs\"");
 });
 
 test("accepts a snapshot that the browser has already decompressed", async () => {
   const { fetchImpl } = site({ snapshot: encode(saved()) });
-  assert.equal((await loadSnapshot(decode, assets, fetchImpl)).disks.length, 2);
+  assert.equal((await loadSnapshot(decode, assets, fetchImpl)).disks.length, 3);
 });
 
 test("refuses a snapshot taken with disks of a different size", async () => {
-  const { fetchImpl } = site({ snapshot: gzipSync(encode(saved())), sizes: { "debian.erofs": 100, "dyalog.ext4": 999 } });
+  const { fetchImpl } = site({ snapshot: gzipSync(encode(saved())), sizes: { "debian.erofs": 100, "dyalog.ext4": 999, "dotnet.erofs": 300 } });
   await assert.rejects(loadSnapshot(decode, assets, fetchImpl), /changed/);
 });
 

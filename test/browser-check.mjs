@@ -302,6 +302,11 @@ try {
   await enter(page, "1+1");
   await until(page, () => /^2$/m.test(D.ide.wins[0].me.getValue()), "1+1 to print 2");
   console.log(`browser-check: 1+1 → 2 after ${elapsed()}`);
+
+  // The .NET runtime starts at the first use of .NET, not with the session, whose start includes
+  // building the user command cache in a cold start.
+  await eventually(page, "⎕SH 'grep -c libcoreclr /proc/$PPID/maps || true'", /^ *0 *$/, "a session without the .NET runtime", 0);
+  console.log(`browser-check: the session runs without the .NET runtime after ${elapsed()}`);
   if (!cold) {
     await run(page, "]box off");
     await until(page, () => /^Was OFF$/m.test(D.ide.wins[0].me.getValue()), "a user command's answer");
@@ -724,6 +729,15 @@ try {
     } finally {
       await other.close();
     }
+
+    // .NET: the bridge starts the runtime from the .NET disk at the first use of .NET, and .NET
+    // code works on the guest's files.
+    await run(page, "⎕USING←'System' 'System.IO'");
+    await eventually(page, "2↑2250⌶0", /^ *1 1 *$/, "the .NET bridge to load");
+    await eventually(page, "Environment.Version.Major,(⎕NEW Random 42).Next 100", /^ *10 66 *$/, ".NET 10 to answer");
+    await run(page, "File.WriteAllText 'dotnet-check.txt' 'written by .NET'");
+    await eventually(page, "⊃⎕NGET 'dotnet-check.txt'", /^written by \.NET$/, "the file .NET wrote");
+    console.log(`browser-check: .NET runs in the interpreter after ${elapsed()}`);
   }
 
   if (leaving().length) throw new Error(`Leaving a connected page asked ${JSON.stringify(leaving())}`);

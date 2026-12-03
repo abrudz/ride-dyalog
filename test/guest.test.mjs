@@ -44,6 +44,14 @@ test("mounts the interpreter disk read-only as root", async () => {
   assert.equal(options.user, "root");
 });
 
+test("mounts the .NET disk, an erofs image, read-only as root at /mnt/dotnet, after the interpreter disk", async () => {
+  const vm = fakeVm();
+  await mountInterpreter(vm);
+  const mounts = vm.calls.exec.filter(({ file }) => file === "mount");
+  assert.deepEqual(mounts.map(({ args }) => args), [["-o", "ro", "/dev/wdb", "/mnt"], ["-t", "erofs", "-o", "ro", "/dev/wdc", "/mnt/dotnet"]]);
+  assert.equal(mounts[1].options.user, "root");
+});
+
 test("reports a failed mount with the guest's error text", async () => {
   const vm = fakeVm({ exec: () => ({ exitCode: 32, stdout: "", stderr: "mount: wrong fs type" }) });
   await assert.rejects(mountInterpreter(vm), /wrong fs type/);
@@ -57,6 +65,14 @@ test("starts Dyalog serving RIDE on the guest loopback", async () => {
   assert.equal(options.env.RIDE_INIT, `serve:127.0.0.1:${RIDE_PORT}`);
   assert.equal(options.env.DYALOG, "/mnt");
   assert.equal(options.env.LD_LIBRARY_PATH, "/mnt/lib");
+});
+
+test("starts Dyalog with the .NET runtime of the .NET disk, without ICU", async () => {
+  const vm = fakeVm();
+  await startInterpreter(vm);
+  const { env } = launch(vm).options;
+  assert.equal(env.DOTNET_ROOT, "/mnt/dotnet");
+  assert.equal(env.DOTNET_SYSTEM_GLOBALIZATION_INVARIANT, "1");
 });
 
 test("runs Dyalog on a terminal of its own, outside the SDK's terminal sessions", async () => {

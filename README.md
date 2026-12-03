@@ -52,6 +52,24 @@ An HTTP server running in the VM, such as [Jarvis](https://github.com/Dyalog/Jar
 - Answers arrive whole, not streamed, so server-sent events and long polling do not work.
 - Paths in served pages that start with `/` are the server's: requests to them (`fetch`, `XMLHttpRequest`, images, scripts), links and forms stay under `port/<n>/`, as do redirects to `/...` or to the server's own `http://localhost:<n>` address. For links and forms the service worker adds a script to each served page, so they leave `port/<n>/` in a page that forbids inline scripts (Content-Security-Policy), and so does a page's script that opens such a path itself (`location.href = "/..."`, `form.submit()`).
 
+## .NET
+
+Dyalog's .NET interface works as on desktop Linux, with the .NET 10 runtime: `⎕USING`, `⎕NEW` and the classes of .NET's base library. For example:
+
+```apl
+      ⎕USING←'System' 'System.IO'
+      Environment.Version.Major,(⎕NEW Random 42).Next 100
+10 66
+      File.WriteAllText 'hello.txt' 'written by .NET'
+      ⊃⎕NGET 'hello.txt'
+written by .NET
+```
+
+- The first use of .NET in a session starts the runtime, which takes several seconds; later calls take under a millisecond each. `]DBuild` and `]DTest` start it too. The runtime is on a disk of its own (`/mnt/dotnet`), of which the page downloads only what .NET reads, about 15 MB at the first use.
+- Link does not watch linked directories for changes made outside APL: its file watcher needs .NET, and loading .NET for it would start the runtime in every session.
+- Globalization is invariant, because the Linux image has no ICU: cultures and culture-specific formatting, parsing and sorting behave as the invariant culture.
+- .NET code runs on the VM's emulated CPU, as the interpreter does, well below native speed. With the runtime started, Dyalog uses about 50 MB of the VM's 256 MiB.
+
 ## Limits
 
 - Only files in the working folder are kept; the workspace in memory is not. Save with `)SAVE` before reloading. Files written outside the folder are lost on reload. RIDE's preferences are kept in the browser's local storage.
@@ -72,9 +90,11 @@ An HTTP server running in the VM, such as [Jarvis](https://github.com/Dyalog/Jar
  new WebSocket(...) ───────────────────▶  RideSocket shim   ──vsock──▶ 127.0.0.1:4502  Dyalog RIDE server
  one RIDE message per WebSocket message   adds/removes the             dyalog on a pty owned by `script`
                                           RIDE length framing          /mnt = dyalog.ext4 (read-only)
+                                                                       /mnt/dotnet = dotnet.erofs (read-only)
 ```
 
 - RIDE's browser mode talks to the interpreter through `new WebSocket(...)`, one unframed RIDE message per WebSocket message. The page replaces `window.WebSocket` with a shim (`src/ws-shim.mjs`) whose connection is a TCP connection into the VM (`vm.connect(4502)`), where Dyalog runs with `RIDE_INIT=serve:127.0.0.1:4502`. The shim adds and strips RIDE's length-prefixed framing.
+- Dyalog's code is not modified, except for two lines that keep the .NET runtime from starting with the session (`prepare-guest.sh`): Link's file watcher finds no .NET, and DyalogBuild's entry in the user command cache does not ask .NET for its version. Dyalog keeps the outcome of a session's first attempt to load .NET, so the runtime cannot instead be held back until the session has started.
 - RIDE's source is not modified. The build edits only its `index.html` (`src/index-html.mjs`): a Content-Security-Policy that permits WebAssembly, the service worker, the page module, a start-up gate that holds RIDE until the shim is installed, and the boot overlay.
 - Dyalog runs on a terminal owned by `script` inside the guest, detached from the SDK's terminal sessions (`src/guest.mjs`). Dyalog echoes input lines to RIDE only when its standard input and error are a terminal, and a snapshot restore must not reattach a terminal, which would make Dyalog redraw its screen and indent the first echoed line twice.
 - The VM has a network device whose TCP connections the SDK carries over a WebSocket to a Wisp server (`src/network-mode.mjs`). A snapshot restores only onto the same network device and MAC address, so the snapshot is built with that device and a server name that never resolves, and the page supplies the chosen server.
@@ -84,11 +104,11 @@ An HTTP server running in the VM, such as [Jarvis](https://github.com/Dyalog/Jar
 
 ## Building and running locally
 
-Prerequisites: Node.js 24 or later, git, curl, `dpkg-deb`, and e2fsprogs (`mke2fs`, `debugfs`). Linux or WSL.
+Prerequisites: Node.js 24 or later, git, curl, `dpkg-deb`, e2fsprogs (`mke2fs`, `debugfs`) and erofs-utils (`mkfs.erofs`; CI uses Ubuntu 24.04's 1.7.1). Linux or WSL.
 
 ```sh
 npm ci
-./prepare-guest.sh      # downloads Debian (unkernel release) and Dyalog 21.0 aarch64, checks hashes, builds local/dyalog.ext4
+./prepare-guest.sh      # downloads Debian (unkernel release), Dyalog 21.0 aarch64 and .NET 10, checks hashes, builds local/dyalog.ext4 and local/dotnet.erofs
 npm run build           # clones RIDE (ride.ref) into .ride/, assembles dist/, takes the snapshot
 npm run serve           # http://127.0.0.1:8080/ with isolation headers
 ```
@@ -111,7 +131,7 @@ Versions are pinned in one place each: RIDE in `ride.ref` (a dyalog/ride tag), D
 |---|---|
 | `src/page.mjs` | Page entry: boot overlay, runtime, shim installation |
 | `src/boot.mjs` | VM start: support checks, warm restore or cold boot, RIDE connections |
-| `src/guest.mjs` | Guest side: interpreter disk, launch, process tracking, idle detection, RIDE port |
+| `src/guest.mjs` | Guest side: interpreter and .NET disks, launch, process tracking, idle detection, RIDE port |
 | `src/ws-shim.mjs`, `src/ride-frame.mjs` | WebSocket-compatible RIDE socket and RIDE wire framing |
 | `src/snapshot.mjs`, `src/readiness.mjs` | Snapshot loading and rebasing; when the session is usable |
 | `src/disk-publish.mjs`, `src/manifest.mjs` | Disk images at content-derived paths, the manifest, and detecting a newer deployment |
@@ -133,4 +153,4 @@ Versions are pinned in one place each: RIDE in `ride.ref` (a dyalog/ride tag), D
 
 ## Licences
 
-This repository is licensed under the MIT licence (`LICENSE`). `dist/THIRD-PARTY-NOTICES.txt` carries the licences of RIDE (MIT), the libraries RIDE loads, and the unkernel SDK (MIT and GPL-2.0 for the kernel). `dist/licences/dyalog.txt` is the licence of the Dyalog interpreter on the guest disk.
+This repository is licensed under the MIT licence (`LICENSE`). `dist/THIRD-PARTY-NOTICES.txt` carries the licences of RIDE (MIT), the libraries RIDE loads, and the unkernel SDK (MIT and GPL-2.0 for the kernel). `dist/licences/dyalog.txt` is the licence of the Dyalog interpreter on the guest disk, and `dist/licences/dotnet.txt` with `dist/licences/dotnet-third-party-notices.txt` those of the .NET runtime (MIT) on the .NET disk.

@@ -2,7 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRuntime } from "../src/boot.mjs";
 
-const assets = { distro: "https://example.test/disk/debian.erofs", disk: "https://example.test/disk/dyalog.ext4" };
+const assets = {
+  distro: "https://example.test/disk/debian.erofs", disk: "https://example.test/disk/dyalog.ext4", dotnet: "https://example.test/disk/dotnet.erofs",
+};
 
 function fakes({ support = { ok: true, problems: [] }, mountFails = false, connect, restoreFails = false, attachFails = false, idle } = {}) {
   const log = [];
@@ -74,14 +76,14 @@ test("reports a page without cross-origin isolation as unsupported", async () =>
   assert.match(statuses.at(-1).detail, /isolat/);
 });
 
-test("boots the VM in a worker with the Debian image and the read-only interpreter disk", async () => {
+test("boots the VM in a worker with the Debian image and the read-only interpreter and .NET disks", async () => {
   const f = fakes();
   const { r } = runtime(f);
   await r.start();
   assert.equal(f.sdk.options.distro, assets.distro);
   assert.equal(f.sdk.options.worker, true);
   assert.deepEqual(f.sdk.options.disks.map(({ kind, url, readOnly }) => ({ kind, url, readOnly })),
-    [{ kind: "http", url: assets.disk, readOnly: true }]);
+    [{ kind: "http", url: assets.disk, readOnly: true }, { kind: "http", url: assets.dotnet, readOnly: true }]);
 });
 
 test("mounts the interpreter disk and then starts Dyalog", async () => {
