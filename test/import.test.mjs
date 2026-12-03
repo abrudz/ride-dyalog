@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { zipSync } from "fflate";
 import { MemoryFs } from "unkernel/node";
-import { importFromUrl } from "../src/import.mjs";
+import { importFromUrl, importedPath } from "../src/import.mjs";
 
 const bytes = (text) => new TextEncoder().encode(text);
 const serving = (body, status = 200) => async () => new Response(body, { status });
@@ -28,7 +28,13 @@ test("saves anything else under the link's file name", async () => {
   const fs = new MemoryFs();
   const result = await importFromUrl("https://h.test/data/prices%202026.csv?v=1", fs, () => {}, serving("a,b"));
   assert.equal(fs.readText("/prices 2026.csv"), "a,b");
-  assert.deepEqual(result, { files: 1, zip: false });
+  assert.deepEqual(result, { files: 1, zip: false, path: "/prices 2026.csv" });
+});
+
+test("names the path a link's file is saved at, without fetching it", () => {
+  assert.equal(importedPath("https://h.test/data/prices%202026.csv?v=1"), "/prices 2026.csv");
+  assert.equal(importedPath("https://github.com/Dyalog/Jarvis/blob/master/Source/Jarvis.dyalog#L10"), "/Jarvis.dyalog");
+  assert.equal(importedPath("https://h.test/"), "/download");
 });
 
 test("names a file from a link without a file name 'download'", async () => {

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { filesMode } from "../src/files-mode.mjs";
-import { scriptFromSearch, scriptLines, withImport, withScript } from "../src/script.mjs";
+import { importLinks, scriptFromSearch, scriptLines, withImports, withScript } from "../src/script.mjs";
 
 const SITE = "https://abrudz.github.io/ride-dyalog/";
 
@@ -69,37 +69,55 @@ test("gives back the script from the address it puts it in", () => {
 });
 
 const JARVIS = "https://github.com/Dyalog/Jarvis/blob/master/Source/Jarvis.dyalog";
+const ZIP = "https://x.org/course.zip";
+
+test("reads one link per line from the links to import, trimmed, skipping blank lines", () => {
+  assert.deepEqual(importLinks(` ${JARVIS} \n\n${ZIP}\r\n  \n`), [JARVIS, ZIP]);
+  assert.deepEqual(importLinks(""), []);
+});
+
+test("keeps a link with spaces inside it whole", () => {
+  assert.deepEqual(importLinks("https://x.org/a b.zip"), ["https://x.org/a b.zip"]);
+});
 
 test("puts the import link in the address as import, as written", () => {
-  assert.equal(withImport(SITE, JARVIS), `${SITE}?import=${JARVIS}`);
+  assert.equal(withImports(SITE, JARVIS), `${SITE}?import=${JARVIS}`);
+});
+
+test("puts each link in the address as an import of its own, in order", () => {
+  assert.equal(withImports(SITE, `${ZIP}\n${JARVIS}`), `${SITE}?import=${ZIP}&import=${JARVIS}`);
 });
 
 test("percent-encodes &, #, +, % and spaces in the import link, which the address would read otherwise", () => {
-  assert.equal(withImport(SITE, "https://x.org/a b+c%20d.zip?x=1&y=2#top"), `${SITE}?import=https://x.org/a%20b%2Bc%2520d.zip?x=1%26y=2%23top`);
+  assert.equal(withImports(SITE, "https://x.org/a b+c%20d.zip?x=1&y=2#top"), `${SITE}?import=https://x.org/a%20b%2Bc%2520d.zip?x=1%26y=2%23top`);
 });
 
 test("keeps non-ASCII letters in the import link readable", () => {
-  assert.equal(withImport(SITE, "https://x.org/ä/⍳.txt"), `${SITE}?import=https://x.org/ä/⍳.txt`);
+  assert.equal(withImports(SITE, "https://x.org/ä/⍳.txt"), `${SITE}?import=https://x.org/ä/⍳.txt`);
 });
 
 test("replaces import in place, keeping the other parameters as written and the fragment", () => {
-  assert.equal(withImport(`${SITE}?cold&import=old&q=⍳3#x`, JARVIS), `${SITE}?cold&import=${JARVIS}&q=⍳3#x`);
+  assert.equal(withImports(`${SITE}?cold&import=old&q=⍳3#x`, JARVIS), `${SITE}?cold&import=${JARVIS}&q=⍳3#x`);
+});
+
+test("puts the links in place of the first import, removing the others", () => {
+  assert.equal(withImports(`${SITE}?import=a&cold&import=b&q=1`, `${ZIP}\n${JARVIS}`), `${SITE}?import=${ZIP}&import=${JARVIS}&cold&q=1`);
 });
 
 test("adds import after the other parameters, keeping a readable script", () => {
-  assert.equal(withImport(withScript(SITE, "⍳3"), JARVIS), `${SITE}?q=⍳3&import=${JARVIS}`);
+  assert.equal(withImports(withScript(SITE, "⍳3"), JARVIS), `${SITE}?q=⍳3&import=${JARVIS}`);
 });
 
-test("removes import for an empty link", () => {
-  assert.equal(withImport(`${SITE}?import=x&cold`, ""), `${SITE}?cold`);
-  assert.equal(withImport(`${SITE}?import=x`, "  "), SITE);
+test("removes every import when there are no links", () => {
+  assert.equal(withImports(`${SITE}?import=x&cold&import=y`, ""), `${SITE}?cold`);
+  assert.equal(withImports(`${SITE}?import=x`, "  \n "), SITE);
 });
 
-test("gives back the import link the page reads from the address it puts it in, beside the script", () => {
+test("gives back the import links the page reads from the address it puts them in, beside the script", () => {
   const script = "⎕FIX'Jarvis.dyalog'\nj←⎕NEW Jarvis";
-  for (const link of [JARVIS, "https://x.org/a b+c%20d.zip?x=1&y=2#top", "https://x.org/ä/⍳ 100%.txt", "https://x.org/?q=1&import=2"]) {
-    const search = new URL(withImport(withScript(SITE, script), link)).search;
-    assert.equal(filesMode(search).import, link);
+  for (const links of [[JARVIS], ["https://x.org/a b+c%20d.zip?x=1&y=2#top", "https://x.org/ä/⍳ 100%.txt"], ["https://x.org/?q=1&import=2", JARVIS, ZIP]]) {
+    const search = new URL(withImports(withScript(SITE, script), links.join("\n"))).search;
+    assert.deepEqual(filesMode(search).imports, links);
     assert.equal(scriptFromSearch(search), script);
   }
 });

@@ -438,6 +438,9 @@ try {
 
     await page.setInputFiles("#rdfilesupload", { name: "uploaded.txt", mimeType: "text/plain", buffer: Buffer.from("from the page") });
     await eventually(page, "⊃⎕NGET 'uploaded.txt'", /^from the page$/, "the uploaded file in APL");
+    // An uploaded APL source file is loaded into the workspace with ]Get.
+    await page.setInputFiles("#rdfilesupload", { name: "up fn.aplf", mimeType: "text/plain", buffer: Buffer.from("r←upfn x\nr←x×1000") });
+    await eventually(page, "upfn 2", /^ *2000 *$/, "the uploaded source file loaded");
 
     await run(page, "(⊂'from apl') ⎕NPUT 'out.txt' 1");
     const row = page.locator('[data-path="/out.txt"]');
@@ -456,8 +459,10 @@ try {
     await row.waitFor({ state: "detached" });
     await eventually(page, exists(["out.txt"]), /^ *0 *$/, "out.txt deleted from the panel");
 
+    await run(page, ")ERASE upfn");
     await page.setInputFiles("#rdfileszip", { name: "folder.zip", mimeType: "application/zip", buffer: archive });
-    await eventually(page, exists(["out.txt", "uploaded.txt"]), /^ *1 1 *$/, "the folder restored from its zip");
+    await eventually(page, exists(["out.txt", "uploaded.txt", "up fn.aplf"]), /^ *1 1 1 *$/, "the folder restored from its zip");
+    await expectLine(page, "⎕NC'upfn'", /^ *0 *$/, "a zip's source file left unloaded");
 
     // A zip dropped on its own is extracted; other dropped files are written as they are.
     const droppedZip = [...zipSync({ "unzipped/inner.txt": new TextEncoder().encode("unzipped") })];
@@ -465,12 +470,14 @@ try {
       const transfer = new DataTransfer();
       transfer.items.add(new File(["dropped"], "dropped.txt"));
       transfer.items.add(new File([new Uint8Array(zip)], "dropped.zip"));
+      transfer.items.add(new File([":Namespace dropns\nv←7\n:EndNamespace"], "dropns.apln"));
       return transfer;
     }, droppedZip);
     await page.dispatchEvent("#rdfiles", "drop", { dataTransfer: dropped });
     await eventually(page, "⊃⎕NGET 'dropped.txt'", /^dropped$/, "the dropped file in APL");
     await eventually(page, "⊃⎕NGET 'unzipped/inner.txt'", /^unzipped$/, "the dropped zip's file in APL");
     await expectLine(page, exists(["dropped.zip"]), /^ *0 *$/, "no dropped zip, only its contents");
+    await eventually(page, "dropns.v", /^ *7 *$/, "the dropped source file loaded");
     console.log(`browser-check: the Files panel moves files in and out after ${elapsed()}`);
 
     // The working folder's path and the listed names copy their full paths in APL.
@@ -524,6 +531,9 @@ try {
       "/import-check.zip": ["application/zip", zipSync({ "imported/hello.txt": new TextEncoder().encode("imported") })],
       "/bundle.zip": ["application/zip", zipSync({ "bundle/inside.txt": new TextEncoder().encode("bundled") })],
       "/linked.txt": ["text/plain", "linked"],
+      "/importfn.aplf": ["text/plain", "r←importfn x\nr←x×100"],
+      "/startfn.aplf": ["text/plain", "r←startfn x\nr←x×10"],
+      "/runns.dyalog": ["text/plain", ":Namespace runns\n∇ r←f x\nr←x+1000\n∇\n:EndNamespace"],
     };
     const linkServer = createServer((request, response) => {
       const [type, body] = linked[request.url] ?? ["text/plain", "not found"];
@@ -539,6 +549,7 @@ try {
       for (const [path, line, pattern] of [
         ["/linked.txt", "⊃⎕NGET 'linked.txt'", /^linked$/],
         ["/bundle.zip", "⊃⎕NGET 'bundle/inside.txt'", /^bundled$/],
+        ["/importfn.aplf", "importfn 3", /^ *300 *$/],
       ]) {
         await page.fill("#rdfilesurl", `${linkOrigin}${path}`);
         await page.press("#rdfilesurl", "Enter");
@@ -548,7 +559,7 @@ try {
         await eventually(page, line, pattern, `${path} imported from the Files panel`);
       }
       await expectLine(page, "importcheck", /^42$/, "the session kept through Import from URL");
-      console.log(`browser-check: Import from URL brings a file and a zip's files in after ${elapsed()}`);
+      console.log(`browser-check: Import from URL brings a file and a zip's files in, and loads a source file, after ${elapsed()}`);
 
       // Remove all empties the working folder after confirmation.
       const asked = dialogs.length;
@@ -564,70 +575,84 @@ try {
       await page.locator("#rdfiles").waitFor({ state: "hidden" });
       await besidePanel(page, false);
 
-      // ?import= puts a linked zip's files in the folder. The link stays in the address and in the
-      // Script section's Import URL field, for Permalink.
-      const importing = `${linkOrigin}/import-check.zip`;
-      const importLink = `${url}?import=${encodeURIComponent(importing)}`;
-      const keepsLink = async (when) => {
+      // ?import=, given twice, puts a linked zip's files in the folder and loads a linked source
+      // file before ?q= runs. The links stay in the address and, one per line, in the Script
+      // section's box of links to import, for Permalink.
+      const importing = [`${linkOrigin}/import-check.zip`, `${linkOrigin}/startfn.aplf`];
+      const importLink = `${url}?${importing.map((link) => `import=${encodeURIComponent(link)}`).join("&")}&q=${encodeURIComponent("startfn 4")}`;
+      const keepsLinks = async (when) => {
         const [field, search] = await page.evaluate(() => [document.getElementById("rdscriptimport").value, location.search]);
-        if (field !== importing || filesMode(search).import !== importing) {
-          throw new Error(`${when}, the Import URL field holds ${JSON.stringify(field)} and the address ${search}`);
+        if (field !== importing.join("\n") || JSON.stringify(filesMode(search).imports) !== JSON.stringify(importing)) {
+          throw new Error(`${when}, the box of links to import holds ${JSON.stringify(field)} and the address ${search}`);
         }
       };
       await page.goto(importLink);
       await ready(page);
+      await until(page, () => /^ *40 *$/m.test(D.ide.wins[0].me.getValue()), "?q= run with the imported source file loaded");
       await eventually(page, "⊃⎕NGET 'imported/hello.txt'", /^imported$/, "the imported file in APL");
-      await keepsLink("After ?import=");
-      // A reload keeps the link but does not import it again over the kept files.
+      await keepsLinks("After ?import=");
+      // A reload keeps the links but does not import them again over the kept files; it loads the
+      // kept source file into its new workspace.
       await run(page, "⎕NDELETE 'imported/hello.txt'");
       await saved(page, [], { absent: ["/imported/hello.txt"] });
       await page.reload();
       await ready(page);
-      await keepsLink("After a reload");
+      await keepsLinks("After a reload");
       await eventually(page, "⎕NEXISTS 'imported/hello.txt'", /^ *0 *$/, "the deleted file not imported again by a reload");
+      await expectLine(page, "startfn 5", /^ *50 *$/, "the kept source file loaded after a reload");
       // Opening the link again imports it again.
       await page.goto(importLink);
       await ready(page);
       await eventually(page, "⊃⎕NGET 'imported/hello.txt'", /^imported$/, "the file imported again when a link is opened");
+      console.log(`browser-check: ?import= brings linked files in and loads source files after ${elapsed()}`);
+
+      // ?q= runs its lines in the session once it is ready, as if typed; + is a plus sign.
+      await page.goto(`${url}?q=${encodeURIComponent("qcheck←2+3\nqcheck×10").replaceAll("%2B", "+")}`);
+      await ready(page);
+      await until(page, (source) => new RegExp(source, "m").test(D.ide.wins[0].me.getValue()), "the ?q= lines and their result",
+        /qcheck←2\+3\s+qcheck×10\s+^ *50 *$/.source);
+      console.log(`browser-check: ?q= runs its lines in the session after ${elapsed()}`);
+
+      // The Files panel's Script box holds the script; Run executes its lines, and Permalink puts it
+      // in the address and copies that to the clipboard.
+      await page.locator(".menu > a", { hasText: "Files" }).click();
+      const boxed = await page.inputValue("#rdscript");
+      if (boxed !== "qcheck←2+3\nqcheck×10") throw new Error(`The Script box holds ${JSON.stringify(boxed)}`);
+      const edited = "runcheck←⍳4\n\n+/runcheck×111";
+      await page.fill("#rdscript", edited);
+      await page.click("#rdscriptrun");
+      await until(page, () => /^ *1110 *$/m.test(D.ide.wins[0].me.getValue()), "the Script box's lines to run");
+      // The box of links to import sits above the Script box, in the panel's font; Permalink and Run
+      // follow on one line.
+      const [links, box, permalink, runButton] = await page.evaluate(() => ["rdscriptimport", "rdscript", "rdscriptpermalink", "rdscriptrun"]
+        .map((id) => document.getElementById(id).getBoundingClientRect().toJSON()));
+      const linksFont = await page.evaluate(() => getComputedStyle(document.getElementById("rdscriptimport")).fontFamily);
+      if (!(links.bottom <= box.top && links.width > 100 && Math.abs(links.width - box.width) < 2
+        && permalink.top >= box.bottom && runButton.left >= permalink.right && runButton.top < permalink.bottom) || /\bapl\b/i.test(linksFont)) {
+        throw new Error(`The Script section is laid out as ${JSON.stringify({ links, box, permalink, runButton, linksFont })}`);
+      }
+      // Run imports the box's links, loading a source file, and then runs the script's lines.
+      await page.fill("#rdscriptimport", `${linkOrigin}/runns.dyalog\n\n${linkOrigin}/linked.txt`);
+      await page.fill("#rdscript", "runns.f ≢⊃⎕NGET 'linked.txt'");
+      await page.click("#rdscriptrun");
+      await until(page, () => /^ *1006 *$/m.test(D.ide.wins[0].me.getValue()), "Run to import its links, then run its lines");
+      // Permalink puts the script as q and each of the box's links as an import in the address and the clipboard.
+      await page.fill("#rdscript", edited);
+      const permalinked = ["https://example.org/a b+c%20d.zip?x=1&y=2#top", "https://example.org/f.aplf"];
+      await page.fill("#rdscriptimport", permalinked.join("\n"));
+      await page.click("#rdscriptpermalink");
+      await until(page, () => /copied/i.test(document.getElementById("rdnote").textContent), "the notice that the link was copied");
+      const copied = await page.evaluate(() => navigator.clipboard.readText());
+      const address = await page.evaluate(() => location.href);
+      if (new URL(copied).href !== address || scriptFromSearch(new URL(address).search) !== edited || !copied.includes("⍳")
+        || JSON.stringify(filesMode(new URL(address).search).imports) !== JSON.stringify(permalinked)
+        || copied.split("import=https://example.org/").length !== 3) {
+        throw new Error(`Permalink copied ${JSON.stringify(copied)} with the address ${address}`);
+      }
+      console.log(`browser-check: the Script box imports, runs and shares its script after ${elapsed()}`);
     } finally {
       linkServer.close();
     }
-    console.log(`browser-check: ?import= brings a linked zip's files in after ${elapsed()}`);
-
-    // ?q= runs its lines in the session once it is ready, as if typed; + is a plus sign.
-    await page.goto(`${url}?q=${encodeURIComponent("qcheck←2+3\nqcheck×10").replaceAll("%2B", "+")}`);
-    await ready(page);
-    await until(page, (source) => new RegExp(source, "m").test(D.ide.wins[0].me.getValue()), "the ?q= lines and their result",
-      /qcheck←2\+3\s+qcheck×10\s+^ *50 *$/.source);
-    console.log(`browser-check: ?q= runs its lines in the session after ${elapsed()}`);
-
-    // The Files panel's Script box holds the script; Run executes its lines, and Permalink puts it
-    // in the address and copies that to the clipboard.
-    await page.locator(".menu > a", { hasText: "Files" }).click();
-    const boxed = await page.inputValue("#rdscript");
-    if (boxed !== "qcheck←2+3\nqcheck×10") throw new Error(`The Script box holds ${JSON.stringify(boxed)}`);
-    const edited = "runcheck←⍳4\n\n+/runcheck×111";
-    await page.fill("#rdscript", edited);
-    await page.click("#rdscriptrun");
-    await until(page, () => /^ *1110 *$/m.test(D.ide.wins[0].me.getValue()), "the Script box's lines to run");
-    // The Import URL field sits between Permalink and Run, on their line.
-    const actions = await page.evaluate(() => ["rdscriptpermalink", "rdscriptimport", "rdscriptrun"]
-      .map((id) => document.getElementById(id).getBoundingClientRect().toJSON()));
-    const oneLine = actions.every((box, i) => box.width > 20 && (i === 0 || box.left >= actions[i - 1].right))
-      && Math.max(...actions.map((box) => box.top)) < Math.min(...actions.map((box) => box.bottom));
-    if (!oneLine) throw new Error(`Permalink, Import URL and Run are laid out as ${JSON.stringify(actions)}`);
-    // Permalink puts the script as q and the field's link as import in the address and the clipboard.
-    const importing = "https://example.org/a b+c%20d.zip?x=1&y=2#top";
-    await page.fill("#rdscriptimport", importing);
-    await page.click("#rdscriptpermalink");
-    await until(page, () => /copied/i.test(document.getElementById("rdnote").textContent), "the notice that the link was copied");
-    const copied = await page.evaluate(() => navigator.clipboard.readText());
-    const address = await page.evaluate(() => location.href);
-    if (new URL(copied).href !== address || scriptFromSearch(new URL(address).search) !== edited || !copied.includes("⍳")
-      || filesMode(new URL(address).search).import !== importing || !copied.includes("import=https://example.org/")) {
-      throw new Error(`Permalink copied ${JSON.stringify(copied)} with the address ${address}`);
-    }
-    console.log(`browser-check: the Script box runs and shares its script after ${elapsed()}`);
 
     // The Script box takes APL input as the session does: RIDE's prefix key and a key give the
     // key's glyph, the prefix and a space give the prefix, and the language bar types into the

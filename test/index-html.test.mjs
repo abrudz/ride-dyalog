@@ -195,11 +195,18 @@ test("follows the Local folders heading with their path, offers Add local folder
   assert.doesNotMatch(local, /rd-hint/);
 });
 
-test("puts an Import URL field between Permalink and Run, taking the row's spare width", () => {
+test("puts a box for the links to import above the Script box, in the panel's font, not the APL font", () => {
   const [script] = panelParts().sections;
   assert.match(script,
-    /<button id="rdscriptpermalink" type="button">Permalink<\/button>\s*<input id="rdscriptimport" type="url" placeholder="Import URL"[^>]*>\s*<button id="rdscriptrun" type="button">Run<\/button>/);
-  assert.match(transformIndex(RIDE_INDEX), /#rdscriptimport\s*\{[^}]*flex:\s*1;[^}]*min-width:\s*0/);
+    /<textarea id="rdscriptimport"[^>]*placeholder="URLs to import"[^>]*><\/textarea>\s*<textarea id="rdscript"/);
+  assert.match(script, /<textarea id="rdscriptimport"[^>]*spellcheck="false"/);
+  assert.doesNotMatch(transformIndex(RIDE_INDEX), /#rdscriptimport\b[^{]*\{[^}]*font-family:\s*apl\b/);
+});
+
+test("follows the Script box with Permalink and Run, Run at the row's end", () => {
+  const [script] = panelParts().sections;
+  assert.match(script, /<button id="rdscriptpermalink" type="button">Permalink<\/button>\s*<button id="rdscriptrun" type="button">Run<\/button>/);
+  assert.match(transformIndex(RIDE_INDEX), /#rdscriptrun\s*\{[^}]*margin-left:\s*auto/);
 });
 
 test("adds a Script box in RIDE's APL font, with Permalink and Run, to the Files panel", () => {
