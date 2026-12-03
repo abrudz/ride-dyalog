@@ -9,7 +9,7 @@ import { createFilesPanel } from "./files-panel.mjs";
 import { filesNote } from "./files-note.mjs";
 import { createLocalFolders } from "./local-folders.mjs";
 import { addFilesMenu } from "./ride-menu.mjs";
-import { filesMode, withoutParameters, withoutReset } from "./files-mode.mjs";
+import { filesMode, importsAtStart, withoutReset } from "./files-mode.mjs";
 import { importFromUrl } from "./import.mjs";
 import { scriptFromSearch, scriptLines, withImport, withScript } from "./script.mjs";
 import { aplField } from "./apl-input.mjs";
@@ -113,10 +113,11 @@ refreshClear = async () => {
   if (countFiles) offerClear(await countFiles());
 };
 
+// Whether this tab keeps the files.
 async function keepFiles() {
   if (mode.transient) {
     say("This page does not keep files (?transient): saved files are not loaded, and files written here are not kept.");
-    return;
+    return false;
   }
   let store;
   let mirror;
@@ -129,7 +130,7 @@ async function keepFiles() {
     offerClear(await loadFiles(files, store));
   } catch (error) {
     say(`This browser does not let the page keep files (${error.message}). Files written in this session are lost on reload.`);
-    return;
+    return false;
   }
   // Stopping first keeps a pending save from writing files back after the clear.
   clearFiles = async () => {
@@ -142,7 +143,7 @@ async function keepFiles() {
   };
   if (!await holdFilesLock()) {
     say("Another tab of this site is keeping your files. Files written in this tab are lost on reload.");
-    return;
+    return false;
   }
   mirror = mirrorFiles(files, store, {
     onSaved: () => navigator.storage?.persist?.().catch(() => {}),
@@ -153,8 +154,9 @@ async function keepFiles() {
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") mirror.flush();
   });
+  return true;
 }
-await keepFiles();
+const keeping = await keepFiles();
 
 // Brings the file at a link into the folder and says how it went. fetch rejects with a TypeError
 // when the request gets no response, which includes a server that does not allow cross-origin
@@ -171,10 +173,20 @@ async function importLink(link, { failureSeconds } = {}) {
   }
 }
 
-// ?import=<url> imports a link once: the address then loses it.
-if (mode.import) {
-  await importLink(mode.import);
-  history.replaceState(history.state, "", withoutParameters(location.href, ["import"]));
+// ?import=<url> imports a link at start (importsAtStart). The link stays in the address, where
+// the Import URL field and reloads find it. The tab's session storage, which lasts across its
+// reloads, holds the link it imported into the kept files.
+const IMPORTED = "ride-dyalog:imported";
+const session = (() => {
+  try {
+    return window.sessionStorage;
+  } catch {
+    return undefined;
+  }
+})();
+const reloaded = ["reload", "back_forward"].includes(performance.getEntriesByType("navigation")[0]?.type);
+if (importsAtStart(mode, { keeping, reloaded, imported: session?.getItem(IMPORTED) ?? null })) {
+  if (await importLink(mode.import) && keeping) session?.setItem(IMPORTED, mode.import);
 }
 
 // ?wisp= chooses the proxy for the guest's network connections (network-mode.mjs).
@@ -208,7 +220,7 @@ setInterval(checkForUpdate, 5 * 60_000);
 // first line and queues the rest, sending each at the next prompt, and empties its queue after an
 // error. Lines given while the interpreter is busy join that queue. The box takes APL input as the
 // session does (apl-input.mjs). The Import URL field holds the link a permalink imports, starting
-// with the page's own ?import=, which the address has lost by now.
+// with the page's own ?import=.
 const scriptBox = el("rdscript");
 const scriptImport = el("rdscriptimport");
 aplField(scriptBox);

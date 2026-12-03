@@ -5,7 +5,7 @@ export function filesMode(search) {
   return { reset: parameters.has("reset"), transient: parameters.has("transient"), import: parameters.get("import") ?? undefined };
 }
 
-// The address without the given parameters, so that a reload does not reset or import again.
+// The address without the given parameters, so that a reload does not reset again.
 // The other parameters keep their spelling (URLSearchParams would write ?cold as ?cold=).
 export function withoutParameters(href, names) {
   const url = new URL(href);
@@ -15,3 +15,12 @@ export function withoutParameters(href, names) {
 }
 
 export const withoutReset = (href) => withoutParameters(href, ["reset"]);
+
+// Whether the page imports its ?import= link at start. A tab that keeps the files records the
+// link it imported (page.mjs); a reload of it finds the imported files kept, perhaps changed since,
+// and does not import the same link over them. Opening a page imports, as does a reload whose files
+// were reset or are not kept by the tab.
+export function importsAtStart(mode, { keeping, reloaded, imported }) {
+  if (!mode.import) return false;
+  return !(reloaded && keeping && !mode.reset && imported === mode.import);
+}
