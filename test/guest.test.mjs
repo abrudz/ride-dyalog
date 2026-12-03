@@ -35,12 +35,12 @@ function fakeVm({ exec, connect, processes = ["42"] } = {}) {
 
 const launch = (vm) => vm.calls.exec.find((c) => c.file === "setsid");
 
-test("mounts the interpreter disk read-only as root", async () => {
+test("mounts the interpreter disk, an erofs image, read-only as root", async () => {
   const vm = fakeVm();
   await mountInterpreter(vm);
   const [{ file, args, options }] = vm.calls.exec;
   assert.equal(file, "mount");
-  assert.deepEqual(args, ["-o", "ro", "/dev/wdb", "/mnt"]);
+  assert.deepEqual(args, ["-t", "erofs", "-o", "ro", "/dev/wdb", "/mnt"]);
   assert.equal(options.user, "root");
 });
 
@@ -57,6 +57,14 @@ test("starts Dyalog serving RIDE on the guest loopback", async () => {
   assert.equal(options.env.RIDE_INIT, `serve:127.0.0.1:${RIDE_PORT}`);
   assert.equal(options.env.DYALOG, "/mnt");
   assert.equal(options.env.LD_LIBRARY_PATH, "/mnt/lib");
+});
+
+test("starts Dyalog with the .NET runtime on the interpreter disk, without ICU", async () => {
+  const vm = fakeVm();
+  await startInterpreter(vm);
+  const { env } = launch(vm).options;
+  assert.equal(env.DOTNET_ROOT, "/mnt/dotnet");
+  assert.equal(env.DOTNET_SYSTEM_GLOBALIZATION_INVARIANT, "1");
 });
 
 test("runs Dyalog on a terminal of its own, outside the SDK's terminal sessions", async () => {
