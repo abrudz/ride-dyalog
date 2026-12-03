@@ -270,3 +270,23 @@ test("mounts a file system in the running VM", async () => {
   assert.deepEqual(await r.mount("/home/user/local/project", fs), { path: "/home/user/local/project" });
   assert.deepEqual(mounted, [["/home/user/local/project", fs]]);
 });
+
+test("sends an HTTP request to a server on the guest's loopback", async () => {
+  const f = fakes();
+  f.vm.fetch = async (url, init) => {
+    f.log.push(`fetch ${url} ${init.method}`);
+    return new Response("ok");
+  };
+  const { r } = runtime(f);
+  await r.start();
+  const response = await r.request(8080, "/Exec?x=1", { method: "POST" });
+  assert.equal(await response.text(), "ok");
+  assert.ok(f.log.includes("fetch http://localhost:8080/Exec?x=1 POST"), f.log.join(", "));
+});
+
+test("refuses an HTTP request for the guest before the VM has started, without starting it", async () => {
+  const f = fakes();
+  const { r } = runtime(f);
+  await assert.rejects(r.request(8080, "/", { method: "GET" }), (error) => error.code === "ECONNREFUSED");
+  assert.ok(!f.log.includes("createKernel"));
+});
