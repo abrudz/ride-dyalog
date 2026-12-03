@@ -1,7 +1,9 @@
-// The Files panel: the working folder as a tree, uploads (files, a folder, a zip to extract,
-// files or folders dropped on the panel), imports from a link, and downloads (a file, a directory
-// or everything as a zip). It spans the window's height at the left; while it is open the page
-// has the class rd-files-open, which lays out RIDE to its right (index-html.mjs).
+// The Files panel, and its Uploaded files section: the working folder as a tree, uploads (files, a
+// folder, a zip to extract, files or folders dropped on the panel), imports from a link, and
+// downloads (a file, a directory or everything as a zip). Its Script section is wired in page.mjs
+// and its Local folders section in local-folders.mjs. The panel spans the window's height at the
+// left; while it is open the page has the class rd-files-open, which lays out RIDE to its right
+// (index-html.mjs).
 import { extractZip, listTree, removePath, writeFiles, zipPath } from "./folder-ops.mjs";
 
 // The folder is held in memory as well as in IndexedDB.
@@ -54,7 +56,8 @@ async function droppedFiles(transfer) {
 export function createFilesPanel({ fs, changed, importUrl, onError = (error) => alert(error.message) }) {
   const el = (id) => document.getElementById(id);
   const panel = el("rdfiles");
-  const tree = el("rdfilestree");
+  // The list's rows; the drop hint after them stays.
+  const tree = el("rdfilesrows");
   let open = false;
 
   function render() {
@@ -131,29 +134,20 @@ export function createFilesPanel({ fs, changed, importUrl, onError = (error) => 
   }));
   el("rdfilesdownloadall").addEventListener("click", guarded(() => download(zipPath(fs, "/"), "files.zip", "application/zip")));
 
-  // A failed import leaves the link in place to correct or retry.
+  // A successful import empties the field; a failed one leaves the link to correct or retry.
   const importForm = el("rdfilesimportform");
   const link = el("rdfilesurl");
   const importButton = importForm.querySelector("button");
-  el("rdfilesimport").addEventListener("click", () => {
-    importForm.hidden = !importForm.hidden;
-    if (!importForm.hidden) link.focus();
-  });
-  link.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") importForm.hidden = true;
-  });
   importForm.addEventListener("submit", guarded(async (event) => {
     event.preventDefault();
+    const label = importButton.textContent;
     importButton.disabled = true;
     importButton.textContent = "Importing";
     try {
-      if (await importUrl(link.value)) {
-        importForm.hidden = true;
-        link.value = "";
-      }
+      if (await importUrl(link.value)) link.value = "";
     } finally {
       importButton.disabled = false;
-      importButton.textContent = "Import";
+      importButton.textContent = label;
       render();
     }
   }));
