@@ -225,7 +225,8 @@ async function copiesPath(page, selector, path, key) {
 }
 
 // An HTTP server for the guest (its Perl has sockets): it echoes each request's head and body,
-// and redirects /go to /landed on its own address.
+// redirects /go to /landed on its own address, and serves at /page a page whose link and form
+// lead to absolute paths.
 const ECHO_SERVER = String.raw`use IO::Socket::INET;
 my $server = IO::Socket::INET->new(LocalAddr => "127.0.0.1", LocalPort => 8080, Listen => 5, ReuseAddr => 1) or die "listen: $!";
 while (my $client = $server->accept) {
@@ -240,6 +241,10 @@ while (my $client = $server->accept) {
   my $out = $head . $body;
   if ($path eq "/go") {
     print $client "HTTP/1.1 302 Found\r\nLocation: http://localhost:8080/landed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+  } elsif ($path eq "/page") {
+    my $page = '<!DOCTYPE html><html><head><title>page</title></head><body><a id="link" href="/linked">link</a>'
+      . '<form method="post" action="/posted"><input name="v" value="1"><button id="send">send</button></form></body></html>';
+    print $client "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: " . length($page) . "\r\nConnection: close\r\n\r\n" . $page;
   } else {
     print $client "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: " . length($out) . "\r\nConnection: close\r\n\r\n" . $out;
   }
@@ -653,6 +658,28 @@ try {
       const noneText = await none.text();
       if (none.status() !== 502 || !/8081/.test(noneText)) throw new Error(`port/8081/ answered ${none.status()}: ${JSON.stringify(noneText)}`);
       console.log(`browser-check: another tab reaches a server in the guest after ${elapsed()}`);
+
+      // A relayed page's requests, links and forms that go to absolute paths reach its server.
+      await other.goto(`${url}port/8080/page`);
+      const [requestStatus, requested] = await other.evaluate(() => new Promise((resolve) => {
+        const request = new XMLHttpRequest();
+        request.open("POST", "/Exec");
+        request.onloadend = () => resolve([request.status, request.responseText]);
+        request.send("hello");
+      }));
+      if (requestStatus !== 200 || !/^POST \/Exec HTTP\/1\.1\r?$/m.test(requested) || !/hello$/.test(requested)) {
+        throw new Error(`The relayed page's request to /Exec answered ${requestStatus}: ${JSON.stringify(requested)}`);
+      }
+      await Promise.all([other.waitForURL(`${url}port/8080/linked`, { timeout: 10_000 }), other.click("#link")]);
+      const linked = await other.evaluate(() => document.body.innerText);
+      if (!/^GET \/linked /.test(linked)) throw new Error(`The relayed page's link to /linked showed ${JSON.stringify(linked)}`);
+      await other.goto(`${url}port/8080/page`);
+      await Promise.all([other.waitForURL(`${url}port/8080/posted`, { timeout: 10_000 }), other.click("#send")]);
+      const submitted = await other.evaluate(() => document.body.innerText);
+      if (!/^POST \/posted /.test(submitted) || !/v=1\s*$/.test(submitted)) {
+        throw new Error(`The relayed page's form to /posted showed ${JSON.stringify(submitted)}`);
+      }
+      console.log(`browser-check: a relayed page's requests, links and forms to absolute paths reach its server after ${elapsed()}`);
 
       // A Conga server in an APL thread of the session, as Jarvis runs, answers while the session
       // is idle.
