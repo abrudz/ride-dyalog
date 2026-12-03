@@ -10,7 +10,7 @@ The session, editor, tracer, language bar and user commands work as in desktop R
 
 Open the page and wait for the overlay to disappear. A first visit downloads about 33 MiB before the session is ready (RIDE, the VM, and a snapshot of the VM taken with Dyalog idle at its prompt), and the session is usable in a few seconds. More of the Linux and Dyalog disks is fetched on demand as APL uses them.
 
-`?q=<script>` runs APL once the session is ready: each line (lines are separated by `%0A`) is executed in the session as if typed, at the next prompt, and an error stops the remaining lines. `+` is a plus sign; write a space as `%20`. For example, `https://abrudz.github.io/ride-dyalog/?q=a←2+3%0Aa×⍳10`. The Script section at the top of the Files panel holds the script: Run executes its lines, and Permalink puts it in the address and copies the link to the clipboard. The box shows APL in RIDE's font, but RIDE's keyboard (the prefix key and the language bar) types into the session and editors, not into the box.
+`?q=<script>` runs APL once the session is ready: each line (lines are separated by `%0A`) is executed in the session as if typed, at the next prompt, and an error stops the remaining lines. `+` is a plus sign; write a space as `%20`. For example, `https://abrudz.github.io/ride-dyalog/?q=a←2+3%0Aa×⍳10`. The Script section at the top of the Files panel holds the script: Run executes its lines, and Permalink puts it in the address and copies the link to the clipboard. The box takes APL input as the session does: RIDE's prefix key followed by a key types the key's glyph, and the language bar types into the box while it has focus.
 
 `?cold` in the address skips the snapshot and boots Linux and Dyalog from scratch, which takes about 25 seconds on a fast desktop. The page also falls back to a cold boot when the snapshot cannot be used.
 
@@ -20,7 +20,7 @@ Browsers: the VM needs WebAssembly JSPI (Chrome and Edge 137 or later, Firefox 1
 
 Dyalog starts in `/home/user/files`, a folder the page keeps in the browser (IndexedDB). Workspaces saved with `)SAVE`, files written with `⎕NPUT`, and anything else written there are back after a reload, while the interpreter itself starts fresh as before. Deleting files there, from APL or with `⎕SH`, deletes them from the browser too.
 
-**Files** (first in the menu bar) opens a panel on the left with three sections (Script, Uploaded files, Local folders); RIDE, menu bar included, moves to its right. Uploaded files lists the folder's contents. Upload files, a whole folder, or a zip to extract into it ("Upload zip"), or drop files and folders on the panel (a zip dropped on its own is extracted); download a file, a directory as a zip, or everything ("Download zip"); delete entries. Code kept as text with Link (`]link.create # myproject`) travels well: download the folder as a zip to continue with desktop Dyalog, and upload it again to continue here. Saved workspaces (`.dws`) work in both directions too.
+**Files** (first in the menu bar) opens a panel on the left with three sections (Script, Uploaded files, Local folders); RIDE, menu bar included, moves to its right. Uploaded files lists the folder's contents. Upload files, a whole folder, or a zip to extract into it ("Upload zip"), or drop files and folders on the panel (a zip dropped on its own is extracted); download a file, a directory as a zip, or everything ("Download zip"); delete entries, or everything ("Remove all"). Clicking `/home/user/files`, `/home/user/local` or a listed name copies its full path in APL to the clipboard. Code kept as text with Link (`]link.create # myproject`) travels well: download the folder as a zip to continue with desktop Dyalog, and upload it again to continue here. Saved workspaces (`.dws`) work in both directions too.
 
 In Chrome and Edge the Local folders section can also add a folder on your computer ("Add local folder"): it appears at `/home/user/local/<name>` and APL reads and writes it directly, so the same files can be used with desktop Dyalog. The browser remembers the folder; on a later visit "Reconnect" asks you to allow access again. Folders on your computer are not affected by the reset options below.
 
@@ -110,7 +110,7 @@ Versions are pinned in one place each: RIDE in `ride.ref` (a dyalog/ride tag), D
 | `src/files-panel.mjs`, `src/folder-ops.mjs`, `src/ride-menu.mjs` | The Files panel, its folder operations (zip with fflate), and its item in RIDE's menu bar |
 | `src/files.mjs`, `src/file-store-idb.mjs` | The working folder: loading it, mirroring the guest's changes, and the IndexedDB store |
 | `src/files-mode.mjs`, `src/import.mjs` | The working folder's address options (`?reset`, `?transient`, `?import=`) and importing from a link |
-| `src/script.mjs` | `?q=` scripts: reading them from the address, their lines, and permalinks |
+| `src/script.mjs`, `src/apl-input.mjs` | `?q=` scripts: reading them from the address, their lines, and permalinks; APL input in the Script box |
 | `src/index-html.mjs`, `src/notices.mjs`, `src/site-check.mjs` | Build-time: RIDE page edits, third-party notices, site check |
 | `src/ride-session.mjs` | Minimal RIDE client for the smoke test |
 | `src/sw.js`, `src/sw-register.js` | Cross-origin isolation on hosts without header control |

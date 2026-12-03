@@ -12,6 +12,7 @@ import { addFilesMenu } from "./ride-menu.mjs";
 import { filesMode, withoutParameters, withoutReset } from "./files-mode.mjs";
 import { importFromUrl } from "./import.mjs";
 import { scriptFromSearch, scriptLines, withScript } from "./script.mjs";
+import { aplField } from "./apl-input.mjs";
 import { netSpec } from "./guest.mjs";
 import { networkMode } from "./network-mode.mjs";
 import { readinessTracker } from "./readiness.mjs";
@@ -204,8 +205,10 @@ setInterval(checkForUpdate, 5 * 60_000);
 // ?q= and the Files panel's Script box (script.mjs). Lines run as if typed: RIDE's session sends a
 // typed line with the six-space prompt before it and adds it to the input history; RIDE sends the
 // first line and queues the rest, sending each at the next prompt, and empties its queue after an
-// error. Lines given while the interpreter is busy join that queue.
+// error. Lines given while the interpreter is busy join that queue. The box takes APL input as the
+// session does (apl-input.mjs).
 const scriptBox = el("rdscript");
+aplField(scriptBox);
 scriptBox.value = scriptFromSearch(location.search);
 let startScript = scriptBox.value;
 function runScript(text) {
@@ -261,6 +264,14 @@ const filesPanel = createFilesPanel({
   fs: files,
   changed: (paths) => hostChanged(paths),
   importUrl: (link) => importLink(link, { failureSeconds: 15 }),
+  copyPath: async (path) => {
+    try {
+      await navigator.clipboard.writeText(path);
+      say(`Copied ${path} to the clipboard.`, 5);
+    } catch (error) {
+      say(`Copying ${path} failed (${error.message}).`, 10);
+    }
+  },
 });
 addFilesMenu(D, () => filesPanel.toggle());
 // Folders on the user's disk, where the browser supports it. rideDyalogMountLocal mounts a

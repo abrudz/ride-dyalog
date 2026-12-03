@@ -2,6 +2,7 @@
 // the File System Access API (showDirectoryPicker). Each chosen folder is mounted at
 // /home/user/local/<name> (local-fs.mjs). Their handles are kept in IndexedDB so a later visit can
 // mount them again; browsers ask the user to confirm access each visit, which needs a click.
+import { copyable } from "./files-panel.mjs";
 import { LocalFs } from "./local-fs.mjs";
 
 export const LOCAL_ROOT = "/home/user/local";
@@ -72,7 +73,7 @@ export function createLocalFolders({ mount, onError = (error) => alert(error.mes
       // The name APL uses under /home/user/local, which the section's heading shows.
       const name = path.slice(LOCAL_ROOT.length + 1);
       row.append(
-        Object.assign(document.createElement("span"), { className: "rd-name", textContent: name, title: `${path} (${handle.name})` }),
+        copyable(Object.assign(document.createElement("span"), { className: "rd-name", textContent: name, title: `${path} (${handle.name})` }), path),
         button("Disconnect", `Unmount ${path}`, async () => {
           await active.unmount();
           mounted.delete(path);
