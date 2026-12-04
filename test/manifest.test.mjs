@@ -4,7 +4,7 @@ import { imagesChanged, loadManifest } from "../src/manifest.mjs";
 
 const site = "https://h.test/ride-dyalog/";
 const published = {
-  distro: "disk/aaaa/debian.erofs", disk: "disk/bbbb/dyalog.ext4", dotnet: "disk/dddd/dotnet.erofs", snapshot: "disk/dyalog.snapshot.xz",
+  distro: "disk/aaaa/debian.erofs", disk: "disk/bbbb/dyalog.ext4", dotnet: "disk/dddd/dotnet.erofs", snapshot: "disk/dyalog.snapshot.br",
 };
 
 function server(manifest = published, { fail = false } = {}) {
@@ -27,7 +27,7 @@ test("resolves image paths against the site", async () => {
   const { fetchImpl } = server();
   assert.deepEqual(await loadManifest(site, fetchImpl), {
     distro: `${site}disk/aaaa/debian.erofs`, disk: `${site}disk/bbbb/dyalog.ext4`, dotnet: `${site}disk/dddd/dotnet.erofs`,
-    snapshot: `${site}disk/dyalog.snapshot.xz`,
+    snapshot: `${site}disk/dyalog.snapshot.br`,
   });
 });
 
@@ -45,7 +45,7 @@ test("reports an update when a deployment has replaced the .NET disk", async () 
 
 test("does not report an update when the images are unchanged", async () => {
   const running = await loadManifest(site, server().fetchImpl);
-  const { fetchImpl } = server({ ...published, snapshot: "disk/other.snapshot.xz" });
+  const { fetchImpl } = server({ ...published, snapshot: "disk/other.snapshot.br" });
   assert.equal(await imagesChanged(site, running, fetchImpl), false);
 });
 

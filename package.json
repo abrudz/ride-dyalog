@@ -16,9 +16,9 @@
     "check:site": "node check-site.mjs"
   },
   "dependencies": {
+    "brotli-dec-wasm": "2.3.2",
     "fflate": "0.8.2",
-    "unkernel": "0.3.0-261130-3ef745b",
-    "xz-decompress": "0.2.3"
+    "unkernel": "0.3.0-261130-3ef745b"
   },
   "devDependencies": {
     "less": "4.2.2",

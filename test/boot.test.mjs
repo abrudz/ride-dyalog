@@ -9,9 +9,9 @@ const assets = {
 // The compiled kernel the fake SDK's loadKernelModule gives.
 const kernelModule = { name: "kernel module" };
 
-// The xz kernel as the fake site serves it, and a stand-in for the xz decoder that gives it back
-// in capitals.
-const compressedKernel = new TextEncoder().encode("kernel as xz");
+// The brotli kernel as the fake site serves it, and a stand-in for the brotli decoder that gives it
+// back in capitals.
+const compressedKernel = new TextEncoder().encode("kernel as brotli");
 const decompress = (stream) => stream.pipeThrough(new TransformStream({
   transform: (chunk, controller) => controller.enqueue(new TextEncoder().encode(new TextDecoder().decode(chunk).toUpperCase())),
 }));
@@ -200,7 +200,7 @@ test("reports the interpreter's exit with its last terminal output", async () =>
   assert.match(statuses.at(-1).detail, /Dyalog terminal text/);
 });
 
-const warmAssets = { ...assets, snapshot: "https://example.test/disk/dyalog.snapshot.xz" };
+const warmAssets = { ...assets, snapshot: "https://example.test/disk/dyalog.snapshot.br" };
 const snapshot = { disks: [] };
 
 function warmRuntime(f, { load = async () => snapshot, ...extra } = {}) {
@@ -265,12 +265,12 @@ test("stops a restored VM without a running interpreter, then boots", async () =
   assert.deepEqual(f.log, ["checkSupport", "restore", "attach", "stop", "createKernel", "mount", "start"]);
 });
 
-test("fetches the kernel as xz while the snapshot downloads", async () => {
+test("fetches the kernel as brotli while the snapshot downloads", async () => {
   const f = fakes();
   let kernelAskedBeforeSnapshot;
   const { r } = warmRuntime(f, { load: async () => { kernelAskedBeforeSnapshot = [...f.fetches]; return snapshot; } });
   await r.start();
-  assert.deepEqual(kernelAskedBeforeSnapshot, ["https://example.test/rd/sdk/unkernel.wasm.xz"]);
+  assert.deepEqual(kernelAskedBeforeSnapshot, ["https://example.test/rd/sdk/unkernel.wasm.br"]);
 });
 
 test("compiles the kernel as it is decoded", async () => {
@@ -278,7 +278,7 @@ test("compiles the kernel as it is decoded", async () => {
   const { r } = runtime(f);
   await r.start();
   assert.equal(f.sdk.kernelLoads.length, 1);
-  assert.equal(f.sdk.kernelLoads[0].text, "KERNEL AS XZ");
+  assert.equal(f.sdk.kernelLoads[0].text, "KERNEL AS BROTLI");
   assert.equal(f.sdk.kernelLoads[0].type, "application/wasm");
   assert.equal(f.sdk.kernelLoads[0].options.smp, false);
 });
@@ -298,7 +298,7 @@ test("gives a cold-booted VM the compiled kernel", async () => {
   assert.equal(f.sdk.kernelLoads.length, 1);
 });
 
-test("leaves the kernel to the SDK when the xz kernel is not served", async () => {
+test("leaves the kernel to the SDK when the brotli kernel is not served", async () => {
   const f = fakes({ kernelStatus: 404 });
   const { r } = runtime(f);
   await r.start();

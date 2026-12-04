@@ -21,6 +21,9 @@ async function withTree(run) {
     [join(sdk, "LICENSE")]: "unkernel combined licence text",
     [join(root, "site/node_modules/fflate/package.json")]: JSON.stringify({ name: "fflate", version: "0.8.2", license: "MIT" }),
     [join(root, "site/node_modules/fflate/LICENSE")]: "fflate licence text",
+    [join(root, "site/node_modules/brotli-dec-wasm/package.json")]: JSON.stringify({ name: "brotli-dec-wasm", version: "2.3.2", license: "MIT OR Apache-2.0" }),
+    [join(root, "site/node_modules/brotli-dec-wasm/LICENSE-MIT.txt")]: "brotli-dec-wasm MIT text",
+    [join(root, "site/node_modules/brotli-dec-wasm/LICENSE-Apache.txt")]: "brotli-dec-wasm Apache text",
     [join(sdk, "THIRD-PARTY.md")]: "unkernel third-party text",
   };
   for (const [path, text] of Object.entries(files)) {
@@ -28,7 +31,11 @@ async function withTree(run) {
     await writeFile(path, text);
   }
   try {
-    await run({ ride, sdk, libraries: ["jquery", "toastr", "monaco-editor"], site: { root: join(root, "site"), names: ["fflate"] } });
+    await run({ ride, sdk, libraries: ["jquery", "toastr", "monaco-editor"], site: {
+      root: join(root, "site"),
+      names: ["fflate", "brotli-dec-wasm"],
+      contents: { "brotli-dec-wasm": "Its WebAssembly contains brotli-decompressor." },
+    } });
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -56,4 +63,14 @@ test("includes the unkernel SDK's licence and third-party notices", () => withTr
 
 test("includes the site's own bundled libraries", () => withTree(async (sources) => {
   assert.match(await buildNotices(sources), /fflate 0\.8\.2[\s\S]*fflate licence text/);
+}));
+
+test("includes each licence file of a library offered under a choice of licences", () => withTree(async (sources) => {
+  assert.match(await buildNotices(sources), /brotli-dec-wasm 2\.3\.2[\s\S]*brotli-dec-wasm MIT text[\s\S]*brotli-dec-wasm Apache text/);
+}));
+
+test("says what a site library contains in its section", () => withTree(async (sources) => {
+  const notices = await buildNotices(sources);
+  const section = notices.slice(notices.indexOf("brotli-dec-wasm 2.3.2"), notices.indexOf("unkernel ("));
+  assert.match(section, /Its WebAssembly contains brotli-decompressor\./);
 }));

@@ -315,15 +315,15 @@ try {
   if (scriptFetches.length < 2 || scriptFetches.some(({ by }) => by !== "link")) {
     throw new Error(`RIDE's scripts were fetched by ${JSON.stringify(scriptFetches)}`);
   }
-  // The kernel comes as xz; the SDK's own copy is for when that fails.
+  // The kernel comes as brotli; the SDK's own copy is for when that fails.
   const fetches = await page.evaluate(() => performance.getEntriesByType("resource")
     .map((entry) => ({ path: new URL(entry.name).pathname, start: entry.startTime, end: entry.responseEnd })));
   const kernels = fetches.filter(({ path }) => /\/rd\/sdk\/unkernel\.wasm/.test(path)).map(({ path }) => path.replace(/.*\//, ""));
-  if (kernels.join() !== "unkernel.wasm.xz") throw new Error(`The page fetched the kernel as ${JSON.stringify(kernels)}`);
+  if (kernels.join() !== "unkernel.wasm.br") throw new Error(`The page fetched the kernel as ${JSON.stringify(kernels)}`);
   // A warm start asks for the kernel and the disk images' sizes while the snapshot downloads.
   if (!cold) {
-    const snapshot = fetches.find(({ path }) => path.endsWith("/disk/dyalog.snapshot.xz"));
-    const early = ["/rd/sdk/unkernel.wasm.xz", "/debian.erofs", "/dyalog.ext4", "/dotnet.erofs"]
+    const snapshot = fetches.find(({ path }) => path.endsWith("/disk/dyalog.snapshot.br"));
+    const early = ["/rd/sdk/unkernel.wasm.br", "/debian.erofs", "/dyalog.ext4", "/dotnet.erofs"]
       .map((ending) => fetches.find(({ path }) => path.endsWith(ending)));
     if (!snapshot || early.some((fetched) => !fetched || fetched.start >= snapshot.end)) {
       throw new Error(`The start fetched ${JSON.stringify({ snapshot, early })}`);

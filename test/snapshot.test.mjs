@@ -29,7 +29,7 @@ function site({ snapshot, snapshotStatus = 200, sizes = { "debian.erofs": 100, "
   const fetchImpl = async (url, init = {}) => {
     requests.push({ url, init });
     const name = new URL(url).pathname.split("/").pop();
-    if (name === "dyalog.snapshot.xz") {
+    if (name === "dyalog.snapshot.br") {
       return snapshot === undefined ? new Response("missing", { status: 404 }) : new Response(snapshot, { status: snapshotStatus });
     }
     const size = sizes[name];
@@ -40,7 +40,7 @@ function site({ snapshot, snapshotStatus = 200, sizes = { "debian.erofs": 100, "
 }
 
 const assets = {
-  snapshot: "https://h.test/site/disk/dyalog.snapshot.xz",
+  snapshot: "https://h.test/site/disk/dyalog.snapshot.br",
   distro: "https://h.test/site/disk/debian.erofs",
   disk: "https://h.test/site/disk/dyalog.ext4",
   dotnet: "https://h.test/site/disk/dotnet.erofs",
@@ -54,7 +54,7 @@ const saved = () => ({
 });
 const encode = (value) => new TextEncoder().encode(JSON.stringify(value));
 const decodeSnapshot = (bytes) => JSON.parse(new TextDecoder().decode(bytes));
-// A stand-in for the xz decoder: its "compression" inverts every byte.
+// A stand-in for the brotli decoder: its "compression" inverts every byte.
 const invert = (bytes) => bytes.map((byte) => byte ^ 0xff);
 const compress = (value) => invert(encode(value));
 const decompress = (stream) => stream.pipeThrough(new TransformStream({ transform: (chunk, controller) => controller.enqueue(invert(chunk)) }));
@@ -103,8 +103,8 @@ test("decodes the snapshot as it downloads", async () => {
 
 test("reports a snapshot that does not decode", async () => {
   const { fetchImpl } = site({ snapshot: compress(saved()) });
-  const failing = (stream) => stream.pipeThrough(new TransformStream({ transform: (chunk, controller) => controller.error(new Error("corrupt xz")) }));
-  await assert.rejects(load(fetchImpl, { decompress: failing }), /corrupt xz/);
+  const failing = (stream) => stream.pipeThrough(new TransformStream({ transform: (chunk, controller) => controller.error(new Error("corrupt brotli")) }));
+  await assert.rejects(load(fetchImpl, { decompress: failing }), /corrupt brotli/);
 });
 
 test("refuses a snapshot taken with disks of a different size", async () => {
