@@ -1,6 +1,6 @@
 // Warm start: a VM saved with Dyalog idle at its prompt (see make-snapshot.mjs), restored in place
 // of a boot.
-export const SNAPSHOT_FILE = "dyalog.snapshot.xz";
+export const SNAPSHOT_FILE = "dyalog.snapshot.br";
 
 // The SDK records a disk read over HTTP as "base <url> <size> <validator>", and refuses a restore
 // unless the disk it opens has the same identity.
@@ -32,7 +32,7 @@ export function rebase(text, current) {
 }
 
 // Resolves to the snapshot ready for createKernel({ restore }), or undefined if none is published.
-// The snapshot is xz; `decompress` takes its download and gives the stream decoded as it arrives.
+// The snapshot is brotli; `decompress` takes its download and gives the stream decoded as it arrives.
 export async function loadSnapshot({ snapshot, distro, disk, dotnet }, { decodeSnapshot, decompress, fetchImpl = fetch }) {
   const download = fetchImpl(snapshot, { cache: "no-cache" });
   // The disks' sizes are asked for while the snapshot downloads. A failure among them counts only

@@ -20,13 +20,13 @@ export function createRuntime({
   let kernel;
   let booting = false;
 
-  // The kernel is fetched as xz (published beside the SDK's copy) while the snapshot downloads,
+  // The kernel is fetched as brotli (published beside the SDK's copy) while the snapshot downloads,
   // decoded with `decompress` and compiled as it arrives, and the VM is given it compiled. If that
   // fails, the VM is created without it, and the SDK loads its own copy and reports why it cannot.
   // Only a boot shows the download; a restore shows resuming.
   async function loadKernel() {
     try {
-      const url = `${sdk.bundledKernelUrl}.xz`;
+      const url = `${sdk.bundledKernelUrl}.br`;
       const response = await fetchImpl(url);
       if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
       const total = Number(response.headers.get("content-length")) || undefined;
@@ -41,7 +41,7 @@ export function createRuntime({
       const wasm = new Response(decompress(counted), { headers: { "content-type": "application/wasm" } });
       return await sdk.loadKernelModule(wasm, { smp: (guest.guestOptions.cpus ?? 1) > 1 });
     } catch (error) {
-      console.warn(`Loading the xz kernel failed; the SDK loads its own: ${error.message}`);
+      console.warn(`Loading the brotli kernel failed; the SDK loads its own: ${error.message}`);
       return undefined;
     }
   }

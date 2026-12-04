@@ -11,7 +11,7 @@ import { transformIndex } from "./src/index-html.mjs";
 import { publishImage, writeManifest } from "./src/disk-publish.mjs";
 import { buildNotices } from "./src/notices.mjs";
 import { sdkModules } from "./src/sdk-files.mjs";
-import { compressXz, xzModule } from "./src/xz.mjs";
+import { compressBrotli } from "./src/brotli-compress.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const dist = `${here}dist/`;
@@ -103,17 +103,21 @@ await compileStyles();
 const { version } = await writeVersion(tag);
 
 for (const name of ["sw.js", "sw-register.js"]) await cp(`${here}src/${name}`, dist + name);
-for (const name of ["page.mjs", "boot.mjs", "files.mjs", "files-mode.mjs", "files-note.mjs", "files-panel.mjs", "file-store-idb.mjs", "folder-ops.mjs", "import.mjs", "local-folders.mjs", "local-fs.mjs", "ride-menu.mjs", "script.mjs", "source-files.mjs", "first-load.mjs", "apl-input.mjs", "relay.mjs", "guest.mjs", "manifest.mjs", "network-mode.mjs", "readiness.mjs", "ride-frame.mjs", "snapshot.mjs", "ws-shim.mjs"]) {
+for (const name of ["page.mjs", "boot.mjs", "files.mjs", "files-mode.mjs", "files-note.mjs", "files-panel.mjs", "file-store-idb.mjs", "folder-ops.mjs", "import.mjs", "local-folders.mjs", "local-fs.mjs", "ride-menu.mjs", "script.mjs", "source-files.mjs", "first-load.mjs", "apl-input.mjs", "relay.mjs", "guest.mjs", "brotli.mjs", "manifest.mjs", "network-mode.mjs", "readiness.mjs", "ride-frame.mjs", "snapshot.mjs", "ws-shim.mjs"]) {
   await cp(`${here}src/${name}`, `${dist}rd/${name}`);
 }
 for (const name of [...await sdkModules(sdk), "unkernel.wasm"]) await cp(sdk + name, `${dist}rd/sdk/${name}`);
-// The page loads the kernel as xz; the SDK's copy is for when that fails.
-await writeFile(`${dist}rd/sdk/unkernel.wasm.xz`, compressXz(await readFile(`${sdk}unkernel.wasm`)));
+// The page loads the kernel as brotli; the SDK's copy is for when that fails.
+await writeFile(`${dist}rd/sdk/unkernel.wasm.br`, await compressBrotli(await readFile(`${sdk}unkernel.wasm`)));
 // Zip archives for the Files panel; index.html's import map points "fflate" here.
 await mkdir(`${dist}rd/vendor`, { recursive: true });
 await cp(`${here}node_modules/fflate/esm/browser.js`, `${dist}rd/vendor/fflate.mjs`);
-// The xz decoder for the kernel and the snapshot; page.mjs imports it.
-await writeFile(`${dist}rd/vendor/xz.mjs`, xzModule(await readFile(`${here}node_modules/xz-decompress/dist/package/xz-decompress.js`, "utf8")));
+// The brotli decoder for the kernel and the snapshot; page.mjs imports it, and it loads its
+// WebAssembly from beside itself.
+await mkdir(`${dist}rd/vendor/brotli`, { recursive: true });
+for (const name of ["brotli_dec_wasm.js", "brotli_dec_wasm_bg.wasm"]) {
+  await cp(`${here}node_modules/brotli-dec-wasm/pkg/${name}`, `${dist}rd/vendor/brotli/${name}`);
+}
 // Content-derived paths keep disk reads valid across deployments (see src/disk-publish.mjs);
 // make-snapshot.mjs adds the snapshot to the manifest.
 await writeManifest(dist, {
@@ -122,7 +126,14 @@ await writeManifest(dist, {
   dotnet: await publishImage(`${here}local/dotnet.erofs`, dist, "dotnet.erofs"),
 });
 
-await writeFile(`${dist}THIRD-PARTY-NOTICES.txt`, await buildNotices({ ride, sdk: `${sdk}../`, libraries: Object.keys(LIBRARIES), site: { root: here, names: ["fflate", "xz-decompress"] } }));
+const site = {
+  root: here,
+  names: ["fflate", "brotli-dec-wasm"],
+  contents: {
+    "brotli-dec-wasm": "Its WebAssembly contains brotli-decompressor (https://github.com/dropbox/rust-brotli-decompressor), licensed under the BSD 3-Clause licence or the MIT licence.",
+  },
+};
+await writeFile(`${dist}THIRD-PARTY-NOTICES.txt`, await buildNotices({ ride, sdk: `${sdk}../`, libraries: Object.keys(LIBRARIES), site }));
 await mkdir(`${dist}licences`, { recursive: true });
 await cp(`${here}local/dyalog-LICENSE`, `${dist}licences/dyalog.txt`);
 await cp(`${here}local/dotnet-LICENSE.txt`, `${dist}licences/dotnet.txt`);
