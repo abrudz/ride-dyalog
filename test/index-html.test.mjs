@@ -239,8 +239,9 @@ test("puts a box for the links to import above the Script box, in the panel's fo
   assert.match(transformIndex(RIDE_INDEX), /#rdscriptimport\s*\{[^}]*font:\s*inherit/);
 });
 
-// The CSS rules of the page's style element whose declarations include `property`, by selector.
-const rulesSetting = (property) => [...transformIndex(RIDE_INDEX).matchAll(/([^{}]+)\{([^}]*)\}/g)]
+// The CSS rules of the page's style element whose declarations include `property`, by selector,
+// comments aside.
+const rulesSetting = (property) => [...transformIndex(RIDE_INDEX).replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^}]*)\}/g)]
   .filter(([, , body]) => new RegExp(`(^|;)\\s*${property}\\s*:`).test(body))
   .flatMap(([, selectors, body]) => selectors.split(",").map((selector) => ({ selector: selector.trim(), body })));
 
