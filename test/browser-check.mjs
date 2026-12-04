@@ -409,6 +409,21 @@ try {
   await until(page, () => /^ *1 1 *$/m.test(D.ide.wins[0].me.getValue()), "the saved files after a reload");
   console.log(`browser-check: files kept across a reload after ${elapsed()}`);
 
+  // A hard reload bypasses the service worker, so on a host without isolation headers the page
+  // loads without isolation and reloads itself once under sw.js, on every hard reload.
+  if (pages) {
+    const cdp = await page.context().newCDPSession(page);
+    for (let hard = 1; hard <= 2; hard++) {
+      await page.evaluate(() => { window.rdBeforeHardReload = true; });
+      await cdp.send("Page.reload", { ignoreCache: true });
+      await until(page, () => !window.rdBeforeHardReload, "the hard reload");
+      await ready(page);
+      if (!await page.evaluate(() => crossOriginIsolated)) throw new Error(`Hard reload ${hard} left the page without isolation`);
+    }
+    await cdp.detach();
+    console.log(`browser-check: the page is isolated after each hard reload, after ${elapsed()}`);
+  }
+
   // Only one tab saves; another says it does not.
   const second = await context.newPage();
   await second.goto(url + (cold ? "?cold" : ""));

@@ -7,6 +7,18 @@ window.rideDyalogIsolation = new Promise(function (resolve) {
     resolve("proceed");
     return;
   }
+  // A reload made for isolation is marked in the page's history entry, which a reload keeps, and
+  // the load after it removes the mark, so that every load without isolation (a first visit, or a
+  // hard reload, which bypasses sw.js) reloads once. Session storage cannot hold the mark: Chrome
+  // gives the isolated page and the page without isolation separate copies of it.
+  var MARK = "rideDyalogIsolationReload";
+  var reloaded = Boolean(history.state && history.state[MARK]);
+  try {
+    if (reloaded) history.replaceState(null, "");
+  } catch (error) {
+    resolve("proceed");
+    return;
+  }
   if (window.crossOriginIsolated) {
     navigator.serviceWorker.register("sw.js").catch(function (error) {
       console.error("Service worker registration failed", error);
@@ -14,23 +26,21 @@ window.rideDyalogIsolation = new Promise(function (resolve) {
     resolve("proceed");
     return;
   }
-  var key = "ride-dyalog:isolation-reload";
-  var storage;
-  try {
-    storage = window.sessionStorage;
-    if (storage.getItem(key)) {
-      // Already reloaded once without becoming isolated; the page module reports why.
-      storage.removeItem(key);
-      resolve("proceed");
-      return;
-    }
-  } catch (error) {
+  if (reloaded) {
+    // Reloaded once without becoming isolated; the page module reports why.
     resolve("proceed");
     return;
   }
   navigator.serviceWorker.register("sw.js").then(function (registration) {
     function reload() {
-      storage.setItem(key, "1");
+      var state = {};
+      state[MARK] = true;
+      try {
+        history.replaceState(state, "");
+      } catch (error) {
+        resolve("proceed");
+        return;
+      }
       resolve("reloading");
       location.reload();
     }
