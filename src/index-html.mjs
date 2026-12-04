@@ -71,7 +71,8 @@ const OVERLAY_STYLE = `<style>
        lists' buttons included, and those of the boot overlay and the update notice. */
     #rdfiles section button, #rdfiles section .rd-actions label, #rdboot button, #rdupdate button {
       font: inherit; padding: 0.15em 0.5em; border: 1px solid #aaa; border-radius: 3px; background: #fff; color: inherit; cursor: pointer; }
-    #rdfiles .rd-row button { padding: 0 0.4em; font-family: monospace; }
+    /* The file list's ↓ and × line up in a monospace font; the lists' other buttons are text buttons. */
+    #rdfiles .rd-row .rd-download, #rdfiles .rd-row .rd-delete { padding: 0 0.4em; font-family: monospace; }
     #rdfiles .rd-import { display: flex; gap: 0.3em; }
     #rdfiles .rd-import input { flex: 1; min-width: 0; font: inherit; padding: 0.15em 0.3em; border: 1px solid #aaa;
       border-radius: 3px; background: #fff; color: inherit; }

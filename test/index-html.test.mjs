@@ -239,8 +239,21 @@ test("puts a box for the links to import above the Script box, in the panel's fo
   assert.match(transformIndex(RIDE_INDEX), /#rdscriptimport\s*\{[^}]*font:\s*inherit/);
 });
 
-test("puts the buttons of the file list's rows in a monospace font", () => {
-  assert.match(transformIndex(RIDE_INDEX), /#rdfiles \.rd-row button\s*\{[^}]*font-family:\s*monospace/);
+// The CSS rules of the page's style element whose declarations include `property`, by selector,
+// comments aside.
+const rulesSetting = (property) => [...transformIndex(RIDE_INDEX).replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^}]*)\}/g)]
+  .filter(([, , body]) => new RegExp(`(^|;)\\s*${property}\\s*:`).test(body))
+  .flatMap(([, selectors, body]) => selectors.split(",").map((selector) => ({ selector: selector.trim(), body })));
+
+test("puts the file list's download and delete buttons in a monospace font", () => {
+  const monospace = rulesSetting("font-family").filter(({ body }) => /font-family:\s*monospace/.test(body)).map(({ selector }) => selector);
+  assert.ok(monospace.includes("#rdfiles .rd-row .rd-download"), monospace.join(" | "));
+  assert.ok(monospace.includes("#rdfiles .rd-row .rd-delete"), monospace.join(" | "));
+});
+
+test("leaves the other buttons of the lists' rows, Local folders' included, in the panel's font", () => {
+  const rowButtons = rulesSetting("font-family").filter(({ selector }) => /\.rd-row\b/.test(selector) && !/\.rd-(download|delete)\b/.test(selector));
+  assert.deepEqual(rowButtons, []);
 });
 
 test("follows the Script box with Permalink and Run, Run at the row's end", () => {

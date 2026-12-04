@@ -502,7 +502,7 @@ try {
 
     await page.setInputFiles("#rdfilesupload", { name: "uploaded.txt", mimeType: "text/plain", buffer: Buffer.from("from the page") });
     await eventually(page, "⊃⎕NGET 'uploaded.txt'", /^from the page$/, "the uploaded file in APL");
-    // The rows' buttons are in a monospace font.
+    // The rows' download and delete buttons are in a monospace font.
     const rowFont = await page.evaluate(() => getComputedStyle(document.querySelector('[data-path="/uploaded.txt"] button')).fontFamily);
     if (!/monospace/.test(rowFont)) throw new Error(`The file list's row buttons are in ${rowFont}`);
     // An uploaded APL source file is loaded into the workspace with ]Get.
@@ -570,6 +570,12 @@ try {
       const localText = await localRow.innerText();
       if (/\/home\/user\/local/.test(localText)) throw new Error(`The local folder is listed with its path: ${JSON.stringify(localText)}`);
       await panelLooks(page);
+      // The local folders' buttons are text buttons like Download zip, in its font and padding.
+      const textButton = await page.evaluate(() => {
+        const look = (element) => ["fontFamily", "paddingTop", "paddingLeft"].map((name) => getComputedStyle(element)[name]).join(" ");
+        return { disconnect: look(document.querySelector('[data-local="/home/user/local/local-check"] button')), reference: look(document.getElementById("rdfilesdownloadall")) };
+      });
+      if (textButton.disconnect !== textButton.reference) throw new Error(`Disconnect is in ${textButton.disconnect} rather than ${textButton.reference}`);
       await copiesPath(page, "#rdlocalwhere", "/home/user/local", "Enter");
       await copiesPath(page, '[data-local="/home/user/local/local-check"] .rd-name', "/home/user/local/local-check");
       await eventually(page, "⊃⎕NGET '/home/user/local/local-check/from-disk.txt'", /^on disk$/, "a local folder's file in APL");
