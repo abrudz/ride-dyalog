@@ -9,22 +9,39 @@ const assets = {
 // The compiled kernel the fake SDK's loadKernelModule gives.
 const kernelModule = { name: "kernel module" };
 
+// The brotli kernel as the fake site serves it, and a stand-in for the brotli decoder that gives it
+// back in capitals.
+const compressedKernel = new TextEncoder().encode("kernel as brotli");
+const decompress = (stream) => stream.pipeThrough(new TransformStream({
+  transform: (chunk, controller) => controller.enqueue(new TextEncoder().encode(new TextDecoder().decode(chunk).toUpperCase())),
+}));
+
 function fakes({
   support = { ok: true, problems: [] }, mountFails = false, connect, restoreFails = false, attachFails = false, idle,
-  kernelFails = false, kernelProgress,
+  kernelFails = false, kernelStatus = 200,
 } = {}) {
   const log = [];
   const exit = Promise.withResolvers();
   const vm = { name: "vm", stopped: false, async stop() { this.stopped = true; log.push("stop"); } };
+  const fetches = [];
+  async function fetchImpl(url, init) {
+    fetches.push(String(url));
+    await Promise.resolve();
+    if (kernelStatus !== 200) return new Response("missing", { status: kernelStatus });
+    return new Response(compressedKernel, { headers: { "content-length": String(compressedKernel.length) } });
+  }
   const sdk = {
     decodeSnapshot: (bytes) => bytes,
     bundledKernelUrl: new URL("https://example.test/rd/sdk/unkernel.wasm"),
     kernelLoads: [],
     async loadKernelModule(src, options = {}) {
-      sdk.kernelLoads.push({ src, options });
-      await Promise.resolve();
-      if (kernelProgress) options.onProgress?.(kernelProgress);
-      if (kernelFails) throw new Error("kernel download failed");
+      const load = { src, options };
+      sdk.kernelLoads.push(load);
+      if (src instanceof Response) {
+        load.type = src.headers.get("content-type");
+        load.text = await src.text();
+      }
+      if (kernelFails) throw new Error("kernel compile failed");
       return kernelModule;
     },
     async checkSupport() { log.push("checkSupport"); return support; },
@@ -64,12 +81,14 @@ function fakes({
     },
     async connectRide(v, options) { log.push("connect"); guest.connectOptions = options; return connect ? connect() : { socket: true }; },
   };
-  return { sdk, guest, log, vm, exit };
+  return { sdk, guest, log, vm, exit, fetchImpl, fetches };
 }
 
 function runtime(f, extra = {}) {
   const statuses = [];
-  const r = createRuntime({ sdk: f.sdk, guest: f.guest, assets, isolated: true, onStatus: (s) => statuses.push(s), ...extra });
+  const r = createRuntime({
+    sdk: f.sdk, guest: f.guest, assets, isolated: true, fetchImpl: f.fetchImpl, decompress, onStatus: (s) => statuses.push(s), ...extra,
+  });
   return { r, statuses };
 }
 
@@ -113,7 +132,7 @@ test("reports download progress, booting and starting", async () => {
   const { r, statuses } = runtime(f);
   await r.start();
   const states = statuses.map((s) => s.state);
-  assert.deepEqual(statuses.find((s) => s.state === "downloading"), { state: "downloading", loaded: 5, total: 10 });
+  assert.ok(statuses.some((s) => s.state === "downloading" && s.loaded === 5 && s.total === 10), JSON.stringify(statuses));
   assert.ok(states.indexOf("booting") >= 0);
   assert.equal(states.at(-1), "starting");
 });
@@ -181,7 +200,7 @@ test("reports the interpreter's exit with its last terminal output", async () =>
   assert.match(statuses.at(-1).detail, /Dyalog terminal text/);
 });
 
-const warmAssets = { ...assets, snapshot: "https://example.test/disk/dyalog.snapshot.gz" };
+const warmAssets = { ...assets, snapshot: "https://example.test/disk/dyalog.snapshot.br" };
 const snapshot = { disks: [] };
 
 function warmRuntime(f, { load = async () => snapshot, ...extra } = {}) {
@@ -197,8 +216,10 @@ test("restores the published snapshot and finds its interpreter instead of booti
   assert.deepEqual(f.log, ["checkSupport", "restore", "attach"]);
   assert.equal(f.sdk.restoreOptions.restore, snapshot);
   assert.equal(f.sdk.restoreOptions.worker, true);
-  assert.equal(loads[0][0], f.sdk.decodeSnapshot);
-  assert.equal(loads[0][1], warmAssets);
+  assert.equal(loads[0][0], warmAssets);
+  assert.equal(loads[0][1].decodeSnapshot, f.sdk.decodeSnapshot);
+  assert.equal(loads[0][1].decompress, decompress);
+  assert.equal(loads[0][1].fetchImpl, f.fetchImpl);
 });
 
 test("connects to a restored interpreter without waiting for it to become idle", async () => {
@@ -244,13 +265,22 @@ test("stops a restored VM without a running interpreter, then boots", async () =
   assert.deepEqual(f.log, ["checkSupport", "restore", "attach", "stop", "createKernel", "mount", "start"]);
 });
 
-test("fetches and compiles the bundled kernel while the snapshot downloads", async () => {
+test("fetches the kernel as brotli while the snapshot downloads", async () => {
   const f = fakes();
   let kernelAskedBeforeSnapshot;
-  const { r } = warmRuntime(f, { load: async () => { kernelAskedBeforeSnapshot = f.sdk.kernelLoads.length; return snapshot; } });
+  const { r } = warmRuntime(f, { load: async () => { kernelAskedBeforeSnapshot = [...f.fetches]; return snapshot; } });
   await r.start();
-  assert.equal(kernelAskedBeforeSnapshot, 1);
-  assert.equal(f.sdk.kernelLoads[0].src, f.sdk.bundledKernelUrl);
+  assert.deepEqual(kernelAskedBeforeSnapshot, ["https://example.test/rd/sdk/unkernel.wasm.br"]);
+});
+
+test("compiles the kernel as it is decoded", async () => {
+  const f = fakes();
+  const { r } = runtime(f);
+  await r.start();
+  assert.equal(f.sdk.kernelLoads.length, 1);
+  assert.equal(f.sdk.kernelLoads[0].text, "KERNEL AS BROTLI");
+  assert.equal(f.sdk.kernelLoads[0].type, "application/wasm");
+  assert.equal(f.sdk.kernelLoads[0].options.smp, false);
 });
 
 test("gives a restored VM the compiled kernel", async () => {
@@ -268,7 +298,16 @@ test("gives a cold-booted VM the compiled kernel", async () => {
   assert.equal(f.sdk.kernelLoads.length, 1);
 });
 
-test("leaves the kernel to the SDK when loading it early fails", async () => {
+test("leaves the kernel to the SDK when the brotli kernel is not served", async () => {
+  const f = fakes({ kernelStatus: 404 });
+  const { r } = runtime(f);
+  await r.start();
+  assert.equal(f.sdk.kernelLoads.length, 0);
+  assert.ok(!("kernel" in f.sdk.options));
+  assert.deepEqual(f.log, ["checkSupport", "createKernel", "mount", "start"]);
+});
+
+test("leaves the kernel to the SDK when compiling it early fails", async () => {
   const f = fakes({ kernelFails: true });
   const { r } = runtime(f);
   await r.start();
@@ -276,15 +315,16 @@ test("leaves the kernel to the SDK when loading it early fails", async () => {
   assert.deepEqual(f.log, ["checkSupport", "createKernel", "mount", "start"]);
 });
 
-test("reports the early kernel download as the download of a cold boot", async () => {
-  const f = fakes({ kernelProgress: { stage: "download", what: "kernel", loaded: 3, total: 10, done: false } });
+test("reports the compressed kernel's download as the download of a cold boot", async () => {
+  const f = fakes();
   const { r, statuses } = runtime(f);
   await r.start();
-  assert.ok(statuses.some((s) => s.state === "downloading" && s.loaded === 3 && s.total === 10));
+  const size = compressedKernel.length;
+  assert.ok(statuses.some((s) => s.state === "downloading" && s.loaded === size && s.total === size), JSON.stringify(statuses));
 });
 
 test("does not report the kernel download while it resumes", async () => {
-  const f = fakes({ kernelProgress: { stage: "download", what: "kernel", loaded: 3, total: 10, done: false } });
+  const f = fakes();
   const { r, statuses } = warmRuntime(f);
   await r.start();
   assert.ok(!statuses.some((s) => s.state === "downloading"));

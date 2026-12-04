@@ -1,28 +1,48 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { attachInterpreter, connectRide, FILES_MOUNT, mountInterpreter, NET_OFF, netSpec, RIDE_PORT, startInterpreter, stopInterpreter, waitUntilIdle } from "../src/guest.mjs";
 
 function refused() {
   return Object.assign(new Error("connection refused"), { code: "ECONNREFUSED" });
 }
 
-// A guest that answers exec() per program. `processes` is what successive `pidof dyalog` calls see;
-// the exit watcher resolves when the test calls vm.endInterpreter(output).
+// Runs a guest's shell command on the host, against a /proc of `processes` (process id to name).
+function hostShell(script, processes) {
+  const proc = mkdtempSync(join(tmpdir(), "ride-dyalog-proc-"));
+  try {
+    for (const [pid, name] of Object.entries(processes)) {
+      mkdirSync(join(proc, pid));
+      writeFileSync(join(proc, pid, "comm"), `${name}\n`);
+    }
+    const result = spawnSync("sh", ["-c", script.replaceAll("/proc", proc)], { encoding: "utf8" });
+    return { exitCode: result.status, stdout: result.stdout, stderr: result.stderr };
+  } finally {
+    rmSync(proc, { recursive: true, force: true });
+  }
+}
+
+// A guest that answers exec() per program. A shell command other than the exit watcher runs on the
+// host against a /proc holding an init, a shell and, from `processes` in turn, Dyalog's process id
+// ("" for none); the exit watcher resolves when the test calls vm.endInterpreter(output).
 function fakeVm({ exec, connect, processes = ["42"] } = {}) {
   const calls = { exec: [], connect: [] };
   const watcher = Promise.withResolvers();
-  let pidofCalls = 0;
+  let lookups = 0;
   const vm = {
     calls,
     endInterpreter: (stdout) => watcher.resolve({ exitCode: 0, stdout, stderr: "" }),
     async exec(file, args, options) {
       calls.exec.push({ file, args, options });
       if (exec) return exec(file, args, options);
-      if (file === "pidof") {
-        const pid = processes[Math.min(pidofCalls++, processes.length - 1)];
-        return pid ? { exitCode: 0, stdout: `${pid}\n`, stderr: "" } : { exitCode: 1, stdout: "", stderr: "" };
-      }
       if (file === "sh" && /kill -0/.test(args.join(" "))) return watcher.promise;
+      if (file === "sh") {
+        const pid = processes[Math.min(lookups++, processes.length - 1)];
+        return hostShell(args.at(-1), { 1: "init", 7: "sh", ...(pid && { [pid]: "dyalog" }) });
+      }
       return { exitCode: 0, stdout: "", stderr: "" };
     },
     async connect(port, options) {
@@ -124,6 +144,17 @@ test("finds the running interpreter after a restore without starting another", a
   const { pid } = await attachInterpreter(vm);
   assert.equal(pid, 42);
   assert.equal(launch(vm), undefined);
+});
+
+test("finds the interpreter by its name alone, with the shell's builtins", async () => {
+  const exec = (file, args) => {
+    if (file !== "sh") return { exitCode: 127, stdout: "", stderr: `${file}: not found` };
+    if (/kill -0/.test(args.at(-1))) return new Promise(() => {});
+    return hostShell(args.at(-1), { 1: "init", 30: "dyalogrt", 31: "xdyalog", 42: "dyalog" });
+  };
+  const vm = fakeVm({ exec });
+  const { pid } = await attachInterpreter(vm, { retryMs: 1, timeoutMs: 200 });
+  assert.equal(pid, 42);
 });
 
 test("reports that no interpreter is running after the deadline", async () => {

@@ -116,7 +116,7 @@ const OVERLAY = `<div id="rdboot" role="status" aria-live="polite">
   <div class="rdcard">
     <h1>${TITLE}</h1>
     <div class="rdstatus"><div id="rdbootspinner" aria-hidden="true"></div><p id="rdbootmsg">Loading</p></div>
-    <p id="rdbootfirst" hidden>This browser has not run the site before, so it first downloads about 25 MiB: RIDE, and a Linux system with Dyalog APL ready to run in this tab. This can take a minute; later visits reuse the download.</p>
+    <p id="rdbootfirst" hidden>This browser has not run the site before, so it first downloads about 19 MiB: RIDE, and a Linux system with Dyalog APL ready to run in this tab. This can take a minute; later visits reuse the download.</p>
     <progress id="rdbootprogress" hidden></progress>
     <pre id="rdbootdetail" hidden></pre>
     <button id="rdbootrestart" type="button" hidden>Restart</button>

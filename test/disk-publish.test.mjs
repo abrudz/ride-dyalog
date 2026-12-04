@@ -34,8 +34,8 @@ test("publishes identical content at the same path, and changed content at a new
 
 test("records the published paths in the site's manifest", () => withDirs(async (root, dist) => {
   await writeManifest(dist, { distro: "disk/aaaa/debian.erofs", disk: "disk/bbbb/dyalog.ext4" });
-  await writeManifest(dist, { snapshot: "disk/dyalog.snapshot.gz" });
+  await writeManifest(dist, { snapshot: "disk/dyalog.snapshot.br" });
   assert.deepEqual(await readManifest(dist), {
-    distro: "disk/aaaa/debian.erofs", disk: "disk/bbbb/dyalog.ext4", snapshot: "disk/dyalog.snapshot.gz",
+    distro: "disk/aaaa/debian.erofs", disk: "disk/bbbb/dyalog.ext4", snapshot: "disk/dyalog.snapshot.br",
   });
 }));

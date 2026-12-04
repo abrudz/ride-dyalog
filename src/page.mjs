@@ -21,6 +21,8 @@ import { networkMode } from "./network-mode.mjs";
 import { readinessTracker } from "./readiness.mjs";
 import { imagesChanged, loadManifest } from "./manifest.mjs";
 import { rideSocketClass } from "./ws-shim.mjs";
+import { brotliDecoder } from "./brotli.mjs";
+import initBrotli, * as brotli from "./vendor/brotli/brotli_dec_wasm.js";
 
 const el = (id) => document.getElementById(id);
 const overlay = el("rdboot");
@@ -244,6 +246,8 @@ const runtime = createRuntime({
   files,
   net: netSpec(network.servers),
   cold: new URLSearchParams(location.search).has("cold"),
+  // The decoder's WebAssembly loads while the page starts; the first stream to decode waits for it.
+  decompress: brotliDecoder(initBrotli().then(() => brotli)),
   onStatus: show,
 });
 

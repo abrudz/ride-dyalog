@@ -13,22 +13,37 @@ const IDLE_TIMEOUT_MS = 300_000;
 
 export function createRuntime({
   sdk, assets, files, net, guest = defaultGuest, isolated = globalThis.crossOriginIsolated, cold = false,
-  loadSnapshot = defaultLoadSnapshot, onStatus = () => {}, exitNoticeMs = 3000,
+  loadSnapshot = defaultLoadSnapshot, decompress, fetchImpl = globalThis.fetch, onStatus = () => {}, exitNoticeMs = 3000,
 }) {
   let started;
   let idle;
   let kernel;
   let booting = false;
 
-  // The kernel is fetched and compiled while the snapshot downloads, and the VM is given it
-  // compiled. If that fails, the VM is created without it, and the SDK loads the kernel itself and
-  // reports why it cannot. Only a boot shows the download; a restore shows resuming.
-  function loadKernel() {
-    const onProgress = (p) => {
-      if (booting && p.stage === "download") onStatus({ state: "downloading", loaded: p.loaded, total: p.total });
-    };
-    return sdk.loadKernelModule(sdk.bundledKernelUrl, { smp: (guest.guestOptions.cpus ?? 1) > 1, onProgress })
-      .catch(() => undefined);
+  // The kernel is fetched as brotli (published beside the SDK's copy) while the snapshot downloads,
+  // decoded with `decompress` and compiled as it arrives, and the VM is given it compiled. If that
+  // fails, the VM is created without it, and the SDK loads its own copy and reports why it cannot.
+  // Only a boot shows the download; a restore shows resuming.
+  async function loadKernel() {
+    try {
+      const url = `${sdk.bundledKernelUrl}.br`;
+      const response = await fetchImpl(url);
+      if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
+      const total = Number(response.headers.get("content-length")) || undefined;
+      let loaded = 0;
+      const counted = response.body.pipeThrough(new TransformStream({
+        transform(chunk, controller) {
+          loaded += chunk.byteLength;
+          if (booting) onStatus({ state: "downloading", loaded, total });
+          controller.enqueue(chunk);
+        },
+      }));
+      const wasm = new Response(decompress(counted), { headers: { "content-type": "application/wasm" } });
+      return await sdk.loadKernelModule(wasm, { smp: (guest.guestOptions.cpus ?? 1) > 1 });
+    } catch (error) {
+      console.warn(`Loading the brotli kernel failed; the SDK loads its own: ${error.message}`);
+      return undefined;
+    }
   }
 
   // Restore requires the same disks as when the snapshot was taken, a file system for each mount
@@ -74,7 +89,7 @@ export function createRuntime({
     let vm;
     try {
       onStatus({ state: "resuming" });
-      const snapshot = await loadSnapshot(sdk.decodeSnapshot, assets);
+      const snapshot = await loadSnapshot(assets, { decodeSnapshot: sdk.decodeSnapshot, decompress, fetchImpl });
       if (!snapshot) return undefined;
       vm = await createVm({ restore: snapshot, transferRestore: true });
       return running(vm, await guest.attachInterpreter(vm), true);
