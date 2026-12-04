@@ -53,9 +53,9 @@ test("decodes two streams at the same time", async () => {
   ]);
   clearTimeout(timer);
   rest.resolve();
-  assert.deepEqual(second, sample);
   const pieces = [start.value];
   for (let next = await first.read(); !next.done; next = await first.read()) pieces.push(next.value);
+  assert.deepEqual(second, sample);
   assert.deepEqual(await read(new Blob(pieces).stream()), sample);
 });
 

@@ -71,13 +71,17 @@ export async function startInterpreter(vm, options = {}) {
   return attachInterpreter(vm, options);
 }
 
+// Prints the process id of a process named dyalog, with the shell's builtins alone: in the VM,
+// starting a program such as pidof takes longer than the search.
+const FIND_DYALOG = 'for d in /proc/[0-9]*; do read -r c < "$d/comm" && [ "$c" = dyalog ] && { echo "${d#/proc/}"; exit 0; }; done 2>/dev/null; exit 1';
+
 // Finds the running interpreter, after a start or a snapshot restore, and watches for its end.
 // `exited` resolves to { exitCode, output } with the end of its terminal output.
 export async function attachInterpreter(vm, { timeoutMs = 30_000, retryMs = 100 } = {}) {
   const deadline = performance.now() + timeoutMs;
   let pid;
   for (;;) {
-    const result = await vm.exec("pidof", ["-s", "dyalog"], { signal: AbortSignal.timeout(10_000) });
+    const result = await vm.exec("sh", ["-c", FIND_DYALOG], { signal: AbortSignal.timeout(10_000) });
     pid = Number.parseInt(result.stdout, 10);
     if (result.exitCode === 0 && pid > 0) break;
     if (performance.now() >= deadline) throw new Error("Dyalog is not running");

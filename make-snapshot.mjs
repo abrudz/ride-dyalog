@@ -1,7 +1,7 @@
 // Takes the warm-start snapshot after build.mjs. Boots dist/ over local HTTP as the page does
 // (the snapshot records each disk by the URL it was read from; the page points those records at
 // its own URLs), waits until Dyalog is idle at its prompt and saves the VM to
-// dist/disk/dyalog.snapshot.gz. No RIDE client connects first, so the page's RIDE is the
+// dist/disk/dyalog.snapshot.xz. No RIDE client connects first, so the page's RIDE is the
 // interpreter's first client.
 //
 // Dyalog's first start creates its configuration in ~/.dyalog and builds the user command cache,
@@ -10,11 +10,11 @@
 import { createKernel, encodeSnapshot, MemoryFs } from "unkernel/node";
 import { writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { gzipSync } from "node:zlib";
 import { serve } from "./serve.mjs";
 import { FILES_MOUNT, guestOptions, mountInterpreter, NET_OFF, netSpec, startInterpreter, stopInterpreter, waitUntilIdle } from "./src/guest.mjs";
 import { readManifest, writeManifest } from "./src/disk-publish.mjs";
 import { SNAPSHOT_FILE } from "./src/snapshot.mjs";
+import { compressXz } from "./src/xz.mjs";
 
 const dist = fileURLToPath(new URL("dist/", import.meta.url));
 const started = performance.now();
@@ -48,7 +48,7 @@ try {
   const readyAfter = seconds();
   const snapshot = await vm.snapshot({ stop: true });
   vm = undefined;
-  const bytes = gzipSync(encodeSnapshot(snapshot), { level: 9 });
+  const bytes = compressXz(encodeSnapshot(snapshot));
   await writeFile(`${dist}disk/${SNAPSHOT_FILE}`, bytes);
   await writeManifest(dist, { snapshot: `disk/${SNAPSHOT_FILE}` });
   console.log(`Snapshot of Dyalog's second start (first idle after ${firstAfter} s), idle after ${readyAfter} s: dist/disk/${SNAPSHOT_FILE} ` +

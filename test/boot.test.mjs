@@ -132,7 +132,7 @@ test("reports download progress, booting and starting", async () => {
   const { r, statuses } = runtime(f);
   await r.start();
   const states = statuses.map((s) => s.state);
-  assert.deepEqual(statuses.find((s) => s.state === "downloading"), { state: "downloading", loaded: 5, total: 10 });
+  assert.ok(statuses.some((s) => s.state === "downloading" && s.loaded === 5 && s.total === 10), JSON.stringify(statuses));
   assert.ok(states.indexOf("booting") >= 0);
   assert.equal(states.at(-1), "starting");
 });

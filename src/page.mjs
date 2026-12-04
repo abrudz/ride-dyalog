@@ -21,6 +21,8 @@ import { networkMode } from "./network-mode.mjs";
 import { readinessTracker } from "./readiness.mjs";
 import { imagesChanged, loadManifest } from "./manifest.mjs";
 import { rideSocketClass } from "./ws-shim.mjs";
+// Written by build.mjs from xz-decompress (see src/xz.mjs).
+import { decodeXz } from "./vendor/xz.mjs";
 
 const el = (id) => document.getElementById(id);
 const overlay = el("rdboot");
@@ -244,6 +246,7 @@ const runtime = createRuntime({
   files,
   net: netSpec(network.servers),
   cold: new URLSearchParams(location.search).has("cold"),
+  decompress: decodeXz,
   onStatus: show,
 });
 

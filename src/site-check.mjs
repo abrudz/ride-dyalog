@@ -9,7 +9,7 @@ const SITE_LIMIT = 1000 * MB;
 const REQUIRED = [
   "index.html", ".nojekyll", "sw.js", "sw-register.js", "THIRD-PARTY-NOTICES.txt", "licences/dyalog.txt",
   "licences/dotnet.txt", "licences/dotnet-third-party-notices.txt",
-  "rd/page.mjs", "rd/sdk/web.mjs", "rd/sdk/unkernel.wasm", "disk/manifest.json",
+  "rd/page.mjs", "rd/sdk/web.mjs", "rd/sdk/unkernel.wasm", "rd/sdk/unkernel.wasm.xz", "rd/vendor/xz.mjs", "disk/manifest.json",
 ];
 const MANIFEST_KEYS = ["distro", "disk", "dotnet", "snapshot"];
 
