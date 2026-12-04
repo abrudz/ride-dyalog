@@ -116,7 +116,7 @@ const OVERLAY = `<div id="rdboot" role="status" aria-live="polite">
   <div class="rdcard">
     <h1>${TITLE}</h1>
     <div class="rdstatus"><div id="rdbootspinner" aria-hidden="true"></div><p id="rdbootmsg">Loading</p></div>
-    <p id="rdbootfirst" hidden>This browser has not run the site before, so it first downloads about 33 MiB: RIDE, and a Linux system with Dyalog APL ready to run in this tab. This can take a minute; later visits reuse the download.</p>
+    <p id="rdbootfirst" hidden>This browser has not run the site before, so it first downloads about 25 MiB: RIDE, and a Linux system with Dyalog APL ready to run in this tab. This can take a minute; later visits reuse the download.</p>
     <progress id="rdbootprogress" hidden></progress>
     <pre id="rdbootdetail" hidden></pre>
     <button id="rdbootrestart" type="button" hidden>Restart</button>
@@ -170,12 +170,32 @@ function once(text, pattern, replace, what) {
   return text.replace(pattern, (match) => replace(match));
 }
 
+// The sources of the classic scripts in the body, in order, leaving out those in comments.
+function bodyScripts(html) {
+  const body = html.slice(Math.max(0, html.search(/<body\b/))).replace(/<!--[\s\S]*?-->/g, "");
+  return [...body.matchAll(/<script\b([^>]*)>/g)]
+    .filter(([, attributes]) => !/\btype=["']?module\b/i.test(attributes))
+    .map(([, attributes]) => /\bsrc=(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/i.exec(attributes))
+    .filter(Boolean)
+    .map((match) => match[1] ?? match[2] ?? match[3]);
+}
+
+// Chrome does not fetch ahead of the parser in a document whose policy is in a meta tag, so
+// RIDE's scripts, each of which holds the parser until it has run, would be fetched one after
+// another. A preload link for each, ahead of the first script, asks for them all at once.
+function preloadLinks(html) {
+  const attribute = (value) => value.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
+  return bodyScripts(html).map((src) => `  <link rel="preload" as="script" href="${attribute(src)}">`).join("\n");
+}
+
 export function transformIndex(html) {
+  const preloads = preloadLinks(html);
   // Without an icon link the browser asks the origin root for /favicon.ico, which on a project
   // site (user.github.io/repo/) is outside the site.
   html = once(html, /<title>[^<]*<\/title>/, () => `<title>${TITLE}</title>\n  <link rel="icon" href="favicon.png">`, "<title>");
   html = once(html, /<meta http-equiv="Content-Security-Policy" content="[^"]*">/,
     () => `<meta http-equiv="Content-Security-Policy" content="${CSP}">
+${preloads}
   <script src="sw-register.js"></script>
   <script type="importmap">{"imports":{"fflate":"./rd/vendor/fflate.mjs"}}</script>
   <script type="module" src="rd/page.mjs"></script>

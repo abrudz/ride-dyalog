@@ -17,19 +17,36 @@ export function createRuntime({
 }) {
   let started;
   let idle;
+  let kernel;
+  let booting = false;
+
+  // The kernel is fetched and compiled while the snapshot downloads, and the VM is given it
+  // compiled. If that fails, the VM is created without it, and the SDK loads the kernel itself and
+  // reports why it cannot. Only a boot shows the download; a restore shows resuming.
+  function loadKernel() {
+    const onProgress = (p) => {
+      if (booting && p.stage === "download") onStatus({ state: "downloading", loaded: p.loaded, total: p.total });
+    };
+    return sdk.loadKernelModule(sdk.bundledKernelUrl, { smp: (guest.guestOptions.cpus ?? 1) > 1, onProgress })
+      .catch(() => undefined);
+  }
 
   // Restore requires the same disks as when the snapshot was taken, a file system for each mount
   // path it had (the working folder is the page's `files`), and the same network device (`net`).
-  const createVm = (extra) => sdk.createKernel({
-    ...guest.guestOptions,
-    worker: true,
-    distro: assets.distro,
-    // The interpreter disk and the .NET disk, in the order guest.mjs mounts them.
-    disks: [assets.disk, assets.dotnet].map((url) => ({ kind: "http", url, readOnly: true, prefetch: false })),
-    mounts: { [FILES_MOUNT]: files },
-    net,
-    ...extra,
-  });
+  const createVm = async (extra) => {
+    const compiled = await kernel;
+    return sdk.createKernel({
+      ...guest.guestOptions,
+      ...(compiled && { kernel: compiled }),
+      worker: true,
+      distro: assets.distro,
+      // The interpreter disk and the .NET disk, in the order guest.mjs mounts them.
+      disks: [assets.disk, assets.dotnet].map((url) => ({ kind: "http", url, readOnly: true, prefetch: false })),
+      mounts: { [FILES_MOUNT]: files },
+      net,
+      ...extra,
+    });
+  };
 
   function running(vm, { pid, exited }, warm) {
     exited.then(
@@ -69,6 +86,7 @@ export function createRuntime({
   }
 
   async function boot() {
+    booting = true;
     onStatus({ state: "booting" });
     try {
       const vm = await createVm({
@@ -94,6 +112,7 @@ export function createRuntime({
       onStatus({ state: "unsupported", detail });
       throw new Error(detail);
     }
+    kernel = loadKernel();
     return (assets.snapshot && !cold && await resume()) || boot();
   }
 

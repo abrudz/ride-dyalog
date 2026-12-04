@@ -54,10 +54,10 @@ test("loads the page module", () => {
 
 test("holds RIDE's start-up until the page module signals that the RIDE socket is installed", () => {
   const html = transformIndex(RIDE_INDEX);
-  const preInit = html.indexOf("src/pre_init.js");
+  const preInit = html.search(/<script src=src\/pre_init\.js/);
   const gate = html.indexOf("rideDyalogShimReady");
   assert.ok(preInit >= 0 && gate > preInit, "the gate follows pre_init.js, which creates D.mop");
-  assert.ok(gate < html.indexOf("src/syntax_info.js"), "the gate precedes the rest of RIDE");
+  assert.ok(gate < html.search(/<script src=src\/syntax_info\.js/), "the gate precedes the rest of RIDE");
   assert.match(html.slice(gate - 200, gate + 200), /D\.mop\s*=/);
 });
 
