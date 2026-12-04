@@ -84,7 +84,7 @@ test("keeps the status, range and body of a disk image response", async () => {
 });
 
 test("leaves the validators of other files as the host sent them", async () => {
-  for (const path of ["disk/manifest.json", "disk/dyalog.snapshot.gz", "rd/page.mjs"]) {
+  for (const path of ["disk/manifest.json", "disk/dyalog.snapshot.xz", "rd/page.mjs"]) {
     const response = await worker(host)(site + path);
     assert.equal(response.headers.get("etag"), hostHeaders.etag, path);
     assert.equal(response.headers.get("last-modified"), hostHeaders["last-modified"], path);

@@ -120,7 +120,7 @@ test("shows a spinning indicator in the boot overlay, slower for those who ask f
 });
 
 test("adds a hidden first-load message to the boot overlay: what is downloaded, and that it can take a minute", () => {
-  assert.match(overlay(transformIndex(RIDE_INDEX)), /<p id="rdbootfirst" hidden>[^<]*25 MiB[^<]*can take a minute[^<]*<\/p>/);
+  assert.match(overlay(transformIndex(RIDE_INDEX)), /<p id="rdbootfirst" hidden>[^<]*19 MiB[^<]*can take a minute[^<]*<\/p>/);
 });
 
 test("declares the site's favicon by a relative URL, so the browser does not ask the origin root", () => {

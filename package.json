@@ -17,7 +17,8 @@
   },
   "dependencies": {
     "fflate": "0.8.2",
-    "unkernel": "0.3.0-261130-3ef745b"
+    "unkernel": "0.3.0-261130-3ef745b",
+    "xz-decompress": "0.2.3"
   },
   "devDependencies": {
     "less": "4.2.2",
