@@ -284,6 +284,8 @@ try {
   // Records, at each change of the page's state, whether the loading popup shows its spinner and
   // its first-load message.
   await context.addInitScript(() => {
+    // The start makes more requests than the default buffer of 250 entries holds.
+    performance.setResourceTimingBufferSize(2000);
     window.rdPopupSeen = [];
     const shown = (id) => {
       const element = document.getElementById(id);
@@ -304,6 +306,26 @@ try {
   }
   const start = await page.evaluate(() => document.documentElement.dataset.rdStart);
   if (start !== (cold ? "cold" : "warm")) throw new Error(`The interpreter started ${start}, expected ${cold ? "cold" : "warm"}`);
+  // Each of RIDE's scripts is fetched once, by the link that asks for it before the parser runs any
+  // script: in a document with a policy in a meta tag, Chrome does not fetch ahead of the parser.
+  const scriptFetches = await page.evaluate(() => [...document.body.querySelectorAll("script[src]")].map((script) => ({
+    src: script.getAttribute("src"),
+    by: performance.getEntriesByName(script.src, "resource").map((entry) => entry.initiatorType).join(),
+  })));
+  if (scriptFetches.length < 2 || scriptFetches.some(({ by }) => by !== "link")) {
+    throw new Error(`RIDE's scripts were fetched by ${JSON.stringify(scriptFetches)}`);
+  }
+  // A warm start asks for the kernel and the disk images' sizes while the snapshot downloads.
+  if (!cold) {
+    const fetches = await page.evaluate(() => performance.getEntriesByType("resource")
+      .map((entry) => ({ path: new URL(entry.name).pathname, start: entry.startTime, end: entry.responseEnd })));
+    const snapshot = fetches.find(({ path }) => path.endsWith("/disk/dyalog.snapshot.gz"));
+    const early = ["/rd/sdk/unkernel.wasm", "/debian.erofs", "/dyalog.ext4", "/dotnet.erofs"]
+      .map((ending) => fetches.find(({ path }) => path.endsWith(ending)));
+    if (!snapshot || early.some((fetched) => !fetched || fetched.start >= snapshot.end)) {
+      throw new Error(`The start fetched ${JSON.stringify({ snapshot, early })}`);
+    }
+  }
   const netLabel = await page.evaluate(() => document.getElementById("rdbootnet")?.textContent);
   if (netLabel !== "Network via freewisp.org") throw new Error(`The loading popup says ${JSON.stringify(netLabel)} about the network`);
 

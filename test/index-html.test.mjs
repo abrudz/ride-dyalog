@@ -15,6 +15,7 @@ const RIDE_INDEX = `<!doctype html>
 <body>
 <div id=splash></div>
 <script src=node_modules/jquery/dist/jquery.min.js                    ></script>
+<!-- <script src=node_modules/golden-layout/dist/goldenlayout.min.js       ></script> -->
 <script src=_/version.js      ></script>
 <script src=src/pre_init.js   ></script>
 <script src=src/syntax_info.js></script>
@@ -119,7 +120,7 @@ test("shows a spinning indicator in the boot overlay, slower for those who ask f
 });
 
 test("adds a hidden first-load message to the boot overlay: what is downloaded, and that it can take a minute", () => {
-  assert.match(overlay(transformIndex(RIDE_INDEX)), /<p id="rdbootfirst" hidden>[^<]*33 MiB[^<]*can take a minute[^<]*<\/p>/);
+  assert.match(overlay(transformIndex(RIDE_INDEX)), /<p id="rdbootfirst" hidden>[^<]*25 MiB[^<]*can take a minute[^<]*<\/p>/);
 });
 
 test("declares the site's favicon by a relative URL, so the browser does not ask the origin root", () => {
@@ -131,9 +132,23 @@ test("gives the page a title", () => {
 });
 
 test("leaves RIDE's own scripts in place and in order", () => {
-  const html = transformIndex(RIDE_INDEX);
-  const order = ["jquery.min.js", "_/version.js", "src/pre_init.js", "src/syntax_info.js", "src/init.js"].map((s) => html.indexOf(s));
+  const sources = scripts(transformIndex(RIDE_INDEX)).join("\n");
+  const order = ["jquery.min.js", "_/version.js", "src/pre_init.js", "src/syntax_info.js", "src/init.js"].map((s) => sources.indexOf(s));
   assert.ok(order.every((index, i) => index >= 0 && (i === 0 || index > order[i - 1])));
+});
+
+const preloads = (html) => [...html.matchAll(/<link rel="preload" as="script" href="([^"]*)">/g)];
+
+test("asks for RIDE's scripts, in order, before the page runs any script", () => {
+  const html = transformIndex(RIDE_INDEX);
+  const links = preloads(html);
+  assert.deepEqual(links.map((m) => m[1]),
+    ["node_modules/jquery/dist/jquery.min.js", "_/version.js", "src/pre_init.js", "src/syntax_info.js", "src/init.js"]);
+  assert.ok(links.at(-1).index < html.search(/<script\b/));
+});
+
+test("does not ask for a script that RIDE has commented out", () => {
+  assert.ok(!preloads(transformIndex(RIDE_INDEX)).some((m) => m[1].includes("goldenlayout")));
 });
 
 test("fails when RIDE's index.html no longer has the expected structure", () => {

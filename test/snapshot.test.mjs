@@ -84,3 +84,26 @@ test("reports a server error for the snapshot", async () => {
   const { fetchImpl } = site({ snapshot: "boom", snapshotStatus: 500 });
   await assert.rejects(loadSnapshot(decode, assets, fetchImpl), /500/);
 });
+
+test("asks for the disks' sizes while the snapshot downloads", async () => {
+  const { fetchImpl: serve, requests } = site({ snapshot: gzipSync(encode(saved())) });
+  const sizesAsked = () => requests.filter((url) => !url.endsWith(".snapshot.gz")).length;
+  let askedBeforeSnapshot;
+  // The snapshot arrives once the three sizes have been asked for, or after a while.
+  const fetchImpl = async (url, init) => {
+    const response = serve(url, init);
+    if (!url.endsWith(".snapshot.gz")) return response;
+    for (let waited = 0; sizesAsked() < 3 && waited < 200; waited += 5) await new Promise((resolve) => setTimeout(resolve, 5));
+    askedBeforeSnapshot = sizesAsked();
+    return response;
+  };
+  await loadSnapshot(decode, assets, fetchImpl);
+  assert.equal(askedBeforeSnapshot, 3);
+});
+
+test("returns nothing when no snapshot is published, whatever the disks answer", async () => {
+  const fetchImpl = async (url) => (url.endsWith(".snapshot.gz")
+    ? new Response("missing", { status: 404 })
+    : new Response("no ranges here", { status: 200 }));
+  assert.equal(await loadSnapshot(decode, assets, fetchImpl), undefined);
+});
