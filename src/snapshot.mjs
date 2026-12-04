@@ -36,7 +36,12 @@ export function rebase(text, current) {
 
 // Resolves to the snapshot ready for createKernel({ restore }), or undefined if none is published.
 export async function loadSnapshot(decodeSnapshot, { snapshot, distro, disk, dotnet }, fetchImpl = fetch) {
-  const response = await fetchImpl(snapshot, { cache: "no-cache" });
+  const download = fetchImpl(snapshot, { cache: "no-cache" });
+  // The disks' sizes are asked for while the snapshot downloads. A failure among them counts only
+  // when a snapshot is published.
+  const probes = Promise.all([distro, disk, dotnet].map((url) => probe(url, fetchImpl)));
+  probes.catch(() => {});
+  const response = await download;
   if (response.status === 404) {
     await response.body?.cancel().catch(() => {});
     return undefined;
@@ -46,8 +51,7 @@ export async function loadSnapshot(decodeSnapshot, { snapshot, distro, disk, dot
   // A server that labels .gz files Content-Encoding: gzip has had the browser decompress them.
   if (bytes[0] === 0x1f && bytes[1] === 0x8b) bytes = await gunzip(bytes);
   const saved = decodeSnapshot(bytes);
-  const current = new Map();
-  for (const url of [distro, disk, dotnet]) current.set(fileName(url), await probe(url, fetchImpl));
+  const current = new Map((await probes).map((found) => [fileName(found.url), found]));
   for (const record of saved.disks) {
     for (const key of ["name", "identity", "stamp"]) {
       if (typeof record[key] === "string") record[key] = rebase(record[key], current);

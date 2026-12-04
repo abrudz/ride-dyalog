@@ -6,12 +6,27 @@ const assets = {
   distro: "https://example.test/disk/debian.erofs", disk: "https://example.test/disk/dyalog.ext4", dotnet: "https://example.test/disk/dotnet.erofs",
 };
 
-function fakes({ support = { ok: true, problems: [] }, mountFails = false, connect, restoreFails = false, attachFails = false, idle } = {}) {
+// The compiled kernel the fake SDK's loadKernelModule gives.
+const kernelModule = { name: "kernel module" };
+
+function fakes({
+  support = { ok: true, problems: [] }, mountFails = false, connect, restoreFails = false, attachFails = false, idle,
+  kernelFails = false, kernelProgress,
+} = {}) {
   const log = [];
   const exit = Promise.withResolvers();
   const vm = { name: "vm", stopped: false, async stop() { this.stopped = true; log.push("stop"); } };
   const sdk = {
     decodeSnapshot: (bytes) => bytes,
+    bundledKernelUrl: new URL("https://example.test/rd/sdk/unkernel.wasm"),
+    kernelLoads: [],
+    async loadKernelModule(src, options = {}) {
+      sdk.kernelLoads.push({ src, options });
+      await Promise.resolve();
+      if (kernelProgress) options.onProgress?.(kernelProgress);
+      if (kernelFails) throw new Error("kernel download failed");
+      return kernelModule;
+    },
     async checkSupport() { log.push("checkSupport"); return support; },
     async createKernel(options) {
       if (options.restore) {
@@ -227,6 +242,52 @@ test("stops a restored VM without a running interpreter, then boots", async () =
   const { r } = warmRuntime(f);
   await r.start();
   assert.deepEqual(f.log, ["checkSupport", "restore", "attach", "stop", "createKernel", "mount", "start"]);
+});
+
+test("fetches and compiles the bundled kernel while the snapshot downloads", async () => {
+  const f = fakes();
+  let kernelAskedBeforeSnapshot;
+  const { r } = warmRuntime(f, { load: async () => { kernelAskedBeforeSnapshot = f.sdk.kernelLoads.length; return snapshot; } });
+  await r.start();
+  assert.equal(kernelAskedBeforeSnapshot, 1);
+  assert.equal(f.sdk.kernelLoads[0].src, f.sdk.bundledKernelUrl);
+});
+
+test("gives a restored VM the compiled kernel", async () => {
+  const f = fakes();
+  const { r } = warmRuntime(f);
+  await r.start();
+  assert.equal(f.sdk.restoreOptions.kernel, kernelModule);
+});
+
+test("gives a cold-booted VM the compiled kernel", async () => {
+  const f = fakes();
+  const { r } = runtime(f);
+  await r.start();
+  assert.equal(f.sdk.options.kernel, kernelModule);
+  assert.equal(f.sdk.kernelLoads.length, 1);
+});
+
+test("leaves the kernel to the SDK when loading it early fails", async () => {
+  const f = fakes({ kernelFails: true });
+  const { r } = runtime(f);
+  await r.start();
+  assert.ok(!("kernel" in f.sdk.options));
+  assert.deepEqual(f.log, ["checkSupport", "createKernel", "mount", "start"]);
+});
+
+test("reports the early kernel download as the download of a cold boot", async () => {
+  const f = fakes({ kernelProgress: { stage: "download", what: "kernel", loaded: 3, total: 10, done: false } });
+  const { r, statuses } = runtime(f);
+  await r.start();
+  assert.ok(statuses.some((s) => s.state === "downloading" && s.loaded === 3 && s.total === 10));
+});
+
+test("does not report the kernel download while it resumes", async () => {
+  const f = fakes({ kernelProgress: { stage: "download", what: "kernel", loaded: 3, total: 10, done: false } });
+  const { r, statuses } = warmRuntime(f);
+  await r.start();
+  assert.ok(!statuses.some((s) => s.state === "downloading"));
 });
 
 test("boots without fetching the snapshot when asked for a cold start", async () => {
