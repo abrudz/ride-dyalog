@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { transformIndex } from "../src/index-html.mjs";
 
-// The parts of RIDE's index.html that the transformation depends on, in their upstream form.
+// The parts of the index.html in tauride's browser bundle that the transformation depends on, in
+// their upstream form.
 const RIDE_INDEX = `<!doctype html>
 <html>
 <head>
@@ -10,12 +11,23 @@ const RIDE_INDEX = `<!doctype html>
   <meta charset=utf-8>
   <meta http-equiv="Content-Security-Policy" content="script-src 'self' 'unsafe-inline'">
   <link rel=stylesheet href='style/bootstrap.css'>
-  <script src="lib/fontawesome-all.min.js" defer></script>
+  <script defer src="lib/fontawesome-all.min.js"></script>
 </head>
 <body>
-<div id=splash></div>
+<noscript>JavaScript is not enabled.</noscript>
+<script>
+  if(typeof require !== 'undefined') { var nodeRequire = require; delete require; }
+</script>
 <script src=node_modules/jquery/dist/jquery.min.js                    ></script>
 <!-- <script src=node_modules/golden-layout/dist/goldenlayout.min.js       ></script> -->
+<script src=lib/goldenlayout.min.js                                   ></script>
+<link rel="stylesheet" href="_/monaco/monaco.css">
+<script src="_/monaco/monaco.js"></script>
+<script>
+  self.module = undefined;
+</script>
+
+<!--Ride UI-->
 <script src=_/version.js      ></script>
 <script src=src/pre_init.js   ></script>
 <script src=src/syntax_info.js></script>
@@ -133,7 +145,8 @@ test("gives the page a title", () => {
 
 test("leaves RIDE's own scripts in place and in order", () => {
   const sources = scripts(transformIndex(RIDE_INDEX)).join("\n");
-  const order = ["jquery.min.js", "_/version.js", "src/pre_init.js", "src/syntax_info.js", "src/init.js"].map((s) => sources.indexOf(s));
+  const order = ["jquery.min.js", "lib/goldenlayout.min.js", "_/monaco/monaco.js", "_/version.js", "src/pre_init.js", "src/syntax_info.js", "src/init.js"]
+    .map((s) => sources.indexOf(s));
   assert.ok(order.every((index, i) => index >= 0 && (i === 0 || index > order[i - 1])));
 });
 
@@ -143,12 +156,13 @@ test("asks for RIDE's scripts, in order, before the page runs any script", () =>
   const html = transformIndex(RIDE_INDEX);
   const links = preloads(html);
   assert.deepEqual(links.map((m) => m[1]),
-    ["node_modules/jquery/dist/jquery.min.js", "_/version.js", "src/pre_init.js", "src/syntax_info.js", "src/init.js"]);
+    ["node_modules/jquery/dist/jquery.min.js", "lib/goldenlayout.min.js", "_/monaco/monaco.js", "_/version.js", "src/pre_init.js",
+      "src/syntax_info.js", "src/init.js"]);
   assert.ok(links.at(-1).index < html.search(/<script\b/));
 });
 
 test("does not ask for a script that RIDE has commented out", () => {
-  assert.ok(!preloads(transformIndex(RIDE_INDEX)).some((m) => m[1].includes("goldenlayout")));
+  assert.ok(!preloads(transformIndex(RIDE_INDEX)).some((m) => m[1].includes("node_modules/golden-layout")));
 });
 
 test("fails when RIDE's index.html no longer has the expected structure", () => {
