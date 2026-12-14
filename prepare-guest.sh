@@ -8,9 +8,9 @@ set -euo pipefail
 cd -- "$(dirname -- "$0")"
 mkdir -p local
 assets=$PWD/local
-unkernel=0.3.0-261130-3ef745b
+unkernel=0.3.0-261208-e33fa0c
 dyalog=21.0.55109
-debian_hash=3287d779063081d036e1e616ef0b41c601736ad46ad778ad048644a26eaa7450
+debian_hash=15c80aff5089bf6cbcd82964bcecafa1bea5086aa526170bcbd4974b947cdf78
 dyalog_hash=7ac252a4e7e72d48bfc286d585393429a3110f4dd4896a4654cccbe55a8a7513
 dotnet=10.0.15
 dotnet_hash=1e963b7c51de5fd51fbd8b7059a8e5b7c19351f46fc5cea8723adf2e458cf4b1
