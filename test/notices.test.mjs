@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildNotices } from "../src/notices.mjs";
 
+const EXAMPLE_HEADER = "@license Example 1.0.0 | MIT";
 const DOMPURIFY_HEADER = "@license DOMPurify 3.4.15 | (c) Cure53 and other contributors | Released under the Apache license 2.0 and Mozilla Public License 2.0 | github.com/cure53/DOMPurify/blob/3.4.15/LICENSE";
 
 // tauride's browser bundle as extracted, and an SDK package, with the licence files the site ships.
@@ -15,7 +16,8 @@ async function withTree(run) {
   const files = {
     [join(ride, "licence")]: "RIDE MIT licence text",
     [join(ride, "ThirdPartyNotices.txt")]: "jquery@3.7.0 (MIT)\n\njQuery licence text\n\nmonaco-editor@0.57.0 (MIT)\n\nMonaco licence text",
-    [join(ride, "_/monaco/monaco.js")]: `var a=1;/*! ${DOMPURIFY_HEADER} */var b=2;`,
+    // esbuild gathers the bundled files' licence comments at the end, each as "(*! ... *)".
+    [join(ride, "_/monaco/monaco.js")]: `var a=1;/*! ${EXAMPLE_HEADER} */var b=2;\n/*! Bundled license information:\n\nmonaco-editor/esm/vs/base/browser/dompurify/dompurify.js:\n  (*! ${DOMPURIFY_HEADER} *)\n*/\n`,
     [join(ride, "_/monaco/editor.worker.js")]: "var worker=1;",
     [join(sdk, "LICENSE")]: "unkernel combined licence text",
     [join(root, "site/node_modules/fflate/package.json")]: JSON.stringify({ name: "fflate", version: "0.8.2", license: "MIT" }),
@@ -52,7 +54,8 @@ test("includes the third-party notices of tauride's browser bundle as published"
 test("includes the licence headers of components compiled into the bundle's Monaco scripts", () => withTree(async (sources) => {
   const notices = await buildNotices(sources);
   const ride = notices.slice(0, notices.indexOf("fflate 0.8.2"));
-  assert.ok(ride.includes(DOMPURIFY_HEADER));
+  const lines = ride.split("\n");
+  assert.ok(lines.includes(DOMPURIFY_HEADER) && lines.includes(EXAMPLE_HEADER), "each header on a line of its own, without comment marks");
 }));
 
 test("names a library that ships no licence file with its declared licence", () => withTree(async (sources) => {

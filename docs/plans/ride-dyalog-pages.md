@@ -12,6 +12,9 @@ Goal: the same runtime, but with the real RIDE (dyalog/ride, MIT) as the fronten
 full IDE (session, editor, tracer, workspace explorer, language bar) as a static site at
 `https://abrudz.github.io/ride-dyalog/`. The target repo is currently empty.
 
+Frontend source: tauride's browser bundle, pinned in `ride.ref` (`docs/plans/tauride.md`). It
+supersedes the dyalog/ride checkout and build steps below; the connection design is unchanged.
+
 ## Key findings that shape the design
 
 - RIDE already has a browser ("zero-footprint") mode. When `nodeRequire` is undefined,

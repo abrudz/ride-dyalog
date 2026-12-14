@@ -21,8 +21,6 @@
     "unkernel": "0.3.0-261208-e33fa0c"
   },
   "devDependencies": {
-    "less": "4.2.2",
-    "less-plugin-glob": "3.0.0",
     "playwright-core": "1.61.0",
     "ws": "8.18.3"
   }

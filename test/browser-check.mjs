@@ -27,12 +27,13 @@ const TIMEOUT_MS = 300_000;
 //   GoldenLayout register; nothing on the page depends on them.
 // - A missing favicon request.
 // - The unkernel SDK reports opening its Wisp connection on the console's error level.
-// - RIDE's debounced session decorations (se.js setGroupDecorations) read the first session line
-//   before checking that there is one, and throw when the session is being replaced; the session
-//   is unaffected.
+// - Typing an opening bracket in the session: Monaco asks the session language for the tokens of
+//   the line with the bracket inserted, to decide whether to close it, and reports a token list
+//   that does not cover the line. RIDE's session tokenizer (mon_apl.js) gives no tokens for the
+//   line being typed. Monaco reports the mismatch and goes on; the line is typed and run as usual.
 const KNOWN_NOISE = [
   /Permissions policy violation: unload is not allowed/, /favicon/, /\[net\] wisp connected: /,
-  /reading 'type'\) at Se\.setGroupDecorations /,
+  /^page error: Token length and text length do not match!\s/,
 ];
 
 const { server, url } = await serve({ port: 0, pages });

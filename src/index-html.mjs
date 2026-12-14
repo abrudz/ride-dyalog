@@ -1,11 +1,13 @@
-// Turns RIDE's index.html into the page for this site. RIDE's scripts are left untouched; the
-// page gains a policy that permits WebAssembly, the isolation service worker, the page module,
-// a start-up gate and a boot overlay. Every edit must match exactly once, so a structural change
-// upstream fails the build instead of producing a page that silently does not connect.
+// Turns RIDE's index.html (tauride's browser bundle) into the page for this site. RIDE's scripts
+// are left untouched; the page gains a policy that permits WebAssembly, the isolation service
+// worker, the page module, a start-up gate and a boot overlay. Every edit must match exactly once,
+// so a structural change upstream fails the build instead of producing a page that silently does
+// not connect.
 
 const TITLE = "Dyalog APL in the browser";
 
-// RIDE's own script policy plus WebAssembly compilation (the VM) and blob workers (Monaco).
+// RIDE's own script policy plus WebAssembly compilation (the VM), same-origin workers (Monaco) and
+// blob workers (the VM's, which the unkernel SDK inlines).
 const CSP = "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; worker-src 'self' blob:";
 
 // pre_init.js creates D.mop (Monaco loaded) and init.js starts RIDE with D.mop.then(init). Chaining
@@ -117,7 +119,7 @@ const OVERLAY = `<div id="rdboot" role="status" aria-live="polite">
   <div class="rdcard">
     <h1>${TITLE}</h1>
     <div class="rdstatus"><div id="rdbootspinner" aria-hidden="true"></div><p id="rdbootmsg">Loading</p></div>
-    <p id="rdbootfirst" hidden>This browser has not run the site before, so it first downloads about 19 MiB: RIDE, and a Linux system with Dyalog APL ready to run in this tab. This can take a minute; later visits reuse the download.</p>
+    <p id="rdbootfirst" hidden>This browser has not run the site before, so it first downloads about 20 MiB: RIDE, and a Linux system with Dyalog APL ready to run in this tab. This can take a minute; later visits reuse the download.</p>
     <progress id="rdbootprogress" hidden></progress>
     <pre id="rdbootdetail" hidden></pre>
     <button id="rdbootrestart" type="button" hidden>Restart</button>
