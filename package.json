@@ -18,7 +18,7 @@
   "dependencies": {
     "brotli-dec-wasm": "2.3.2",
     "fflate": "0.8.2",
-    "unkernel": "0.3.0-261130-3ef745b"
+    "unkernel": "0.3.0-261208-e33fa0c"
   },
   "devDependencies": {
     "less": "4.2.2",

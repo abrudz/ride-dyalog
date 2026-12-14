@@ -1,7 +1,7 @@
 // Loads the built site in headless Chromium and checks that RIDE reaches the interpreter:
 // the session evaluates 1+1, )ED opens an editor window, files on the interpreter disk read back
-// with the digest prepare-guest.sh recorded, files saved in the working folder survive a reload,
-// and a second tab does not save.
+// with the digest prepare-guest.sh recorded, the VM opens its disk images at once, files saved in
+// the working folder survive a reload, and a second tab does not save.
 //   node test/browser-check.mjs [--pages] [--cold]
 //     --pages  serve without isolation headers under a sub-path, as GitHub Pages does
 //     --cold   force a cold boot (?cold)
@@ -36,6 +36,22 @@ const KNOWN_NOISE = [
 ];
 
 const { server, url } = await serve({ port: 0, pages });
+// The SDK's first read of each disk image (its open) is answered FIRST_READ_DELAY_MS late, and the
+// time each arrives is recorded. The page's own size probe asks for one byte and is not delayed.
+const FIRST_READ_DELAY_MS = 1000;
+const DISK_IMAGES = ["debian.erofs", "dyalog.ext4", "dotnet.erofs"];
+const firstReads = new Map();
+const [handler] = server.listeners("request");
+server.removeAllListeners("request");
+server.on("request", (request, response) => {
+  const image = DISK_IMAGES.find((name) => request.url.split(/[?#]/)[0].endsWith(`/${name}`));
+  if (!image || firstReads.has(image) || !request.headers.range || request.headers.range === "bytes=0-0") {
+    handler(request, response);
+    return;
+  }
+  firstReads.set(image, performance.now());
+  setTimeout(() => handler(request, response), FIRST_READ_DELAY_MS);
+});
 const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
 const started = performance.now();
 const elapsed = () => `${((performance.now() - started) / 1000).toFixed(1)} s`;
@@ -329,6 +345,13 @@ try {
       throw new Error(`The start fetched ${JSON.stringify({ snapshot, early })}`);
     }
   }
+  // The VM opens its disk images at once: every first read arrives before any is answered.
+  const arrivals = DISK_IMAGES.map((name) => firstReads.get(name));
+  if (arrivals.some((at) => at === undefined) || Math.max(...arrivals) - Math.min(...arrivals) >= FIRST_READ_DELAY_MS) {
+    const offsets = Object.fromEntries(DISK_IMAGES.map((name, i) => [name, arrivals[i] === undefined ? null : Math.round(arrivals[i] - Math.min(...arrivals.filter(Boolean)))]));
+    throw new Error(`The disk images' first reads arrived at ${JSON.stringify(offsets)} ms, answered ${FIRST_READ_DELAY_MS} ms late`);
+  }
+  console.log(`browser-check: the disk images' first reads arrived within ${Math.round(Math.max(...arrivals) - Math.min(...arrivals))} ms of each other`);
   const netLabel = await page.evaluate(() => document.getElementById("rdbootnet")?.textContent);
   if (netLabel !== "Network via freewisp.org") throw new Error(`The loading popup says ${JSON.stringify(netLabel)} about the network`);
 

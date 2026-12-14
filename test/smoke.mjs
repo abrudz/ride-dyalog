@@ -13,7 +13,7 @@ const deadline = setTimeout(() => { console.error(`smoke: timed out after ${elap
 const vm = await createKernel({
   ...guestOptions, worker: false,
   distro: local("debian.erofs"),
-  disks: [{ kind: "file", path: local("dyalog.ext4"), readOnly: true }],
+  disks: ["dyalog.ext4", "dotnet.erofs"].map((name) => ({ kind: "file", path: local(name), readOnly: true })),
   mounts: { [FILES_MOUNT]: new MemoryFs() },
 });
 let session;
