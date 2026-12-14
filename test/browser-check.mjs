@@ -27,12 +27,13 @@ const TIMEOUT_MS = 300_000;
 //   GoldenLayout register; nothing on the page depends on them.
 // - A missing favicon request.
 // - The unkernel SDK reports opening its Wisp connection on the console's error level.
-// - RIDE's debounced session decorations (se.js setGroupDecorations) read the first session line
-//   before checking that there is one, and throw when the session is being replaced; the session
-//   is unaffected.
+// - Typing an opening bracket in the session: Monaco asks the session language for the tokens of
+//   the line with the bracket inserted, to decide whether to close it, and reports a token list
+//   that does not cover the line. RIDE's session tokenizer (mon_apl.js) gives no tokens for the
+//   line being typed. Monaco reports the mismatch and goes on; the line is typed and run as usual.
 const KNOWN_NOISE = [
   /Permissions policy violation: unload is not allowed/, /favicon/, /\[net\] wisp connected: /,
-  /reading 'type'\) at Se\.setGroupDecorations /,
+  /^page error: Token length and text length do not match!\s/,
 ];
 
 const { server, url } = await serve({ port: 0, pages });
@@ -272,6 +273,8 @@ while (my $client = $server->accept) {
 // Must match the digest prepare-guest.sh records in local/dyalog-check.sha256.
 const DISK_CHECK = "⎕SH 'cd /mnt && cat ws/*.dws SALT/spice/*.dyalog | sha256sum'";
 const expectedDigest = (await readFile(new URL("../local/dyalog-check.sha256", import.meta.url), "utf8")).trim();
+// The RIDE the build serves: tauride's browser bundle named in ride.ref, tauride-zf-<version>.zip.
+const pinnedRide = /\btauride-zf-(\S+)\.zip\b/.exec(await readFile(new URL("../ride.ref", import.meta.url), "utf8"))?.[1];
 
 try {
   // The clipboard holds the Script box's permalink.
@@ -352,6 +355,10 @@ try {
     throw new Error(`The disk images' first reads arrived at ${JSON.stringify(offsets)} ms, answered ${FIRST_READ_DELAY_MS} ms late`);
   }
   console.log(`browser-check: the disk images' first reads arrived within ${Math.round(Math.max(...arrivals) - Math.min(...arrivals))} ms of each other`);
+  const rideVersion = await page.evaluate(() => D.versionInfo?.version);
+  if (!pinnedRide || rideVersion !== pinnedRide) {
+    throw new Error(`The page runs RIDE ${rideVersion}; ride.ref pins ${pinnedRide ? `tauride's bundle ${pinnedRide}` : "no tauride browser bundle"}`);
+  }
   const netLabel = await page.evaluate(() => document.getElementById("rdbootnet")?.textContent);
   if (netLabel !== "Network via freewisp.org") throw new Error(`The loading popup says ${JSON.stringify(netLabel)} about the network`);
 

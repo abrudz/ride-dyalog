@@ -1,13 +1,13 @@
-// Builds the static site into dist/: RIDE's browser mode, from the dyalog/ride tag in ride.ref,
-// connected to a Dyalog interpreter that runs in the page. Paths are relative, so the site also
-// works under user.github.io/repo/.
-// Needs git, npm ci, and the disk images and licences prepare-guest.sh puts in local/.
-import { execFileSync } from "node:child_process";
+// Builds the static site into dist/: RIDE in browser mode, from the tauride browser bundle pinned
+// in ride.ref, connected to a Dyalog interpreter that runs in the page. Paths are relative, so the
+// site also works under user.github.io/repo/.
+// Needs npm ci, the disk images and licences prepare-guest.sh puts in local/, and the network the
+// first time a bundle is pinned (it is kept in .ride/).
 import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import less from "less";
-import lessGlob from "less-plugin-glob";
 import { transformIndex } from "./src/index-html.mjs";
+import { extractBundle, parseRideRef } from "./src/ride-bundle.mjs";
 import { publishImage, writeManifest } from "./src/disk-publish.mjs";
 import { buildNotices } from "./src/notices.mjs";
 import { sdkModules } from "./src/sdk-files.mjs";
@@ -15,57 +15,40 @@ import { compressBrotli } from "./src/brotli-compress.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const dist = `${here}dist/`;
-const ride = `${here}.ride/`;
+const rideCache = `${here}.ride/`;
 const sdk = `${here}node_modules/unkernel/dist/`;
-const RIDE_REPO = "https://github.com/Dyalog/ride.git";
 
 const exists = (path) => stat(path).then(() => true, () => false);
-const git = (...args) => execFileSync("git", ["-C", ride, ...args], { encoding: "utf8" }).trim();
 
 async function need(path, hint) {
   if (!await exists(path)) throw new Error(`Missing ${path}. ${hint}`);
 }
 
-// A shallow checkout of the pinned tag with RIDE's runtime dependencies only; the Electron
-// toolchain is not needed for browser mode.
-async function checkoutRide(tag) {
-  let current;
-  try {
-    current = git("describe", "--tags", "--exact-match");
-  } catch {
-    current = undefined;
+// The bundle's files, from the zip kept in .ride/ or downloaded. The zip is checked against the
+// pinned digest on every build, and a download is kept only once it has passed.
+async function rideBundle(ref) {
+  const zip = `${rideCache}${ref.asset}`;
+  let bytes = await readFile(zip).catch(() => undefined);
+  const downloaded = !bytes;
+  if (downloaded) {
+    const response = await fetch(ref.url);
+    if (!response.ok) throw new Error(`${ref.url}: HTTP ${response.status}`);
+    bytes = new Uint8Array(await response.arrayBuffer());
   }
-  if (current !== tag) {
-    await rm(ride, { recursive: true, force: true });
-    execFileSync("git", ["-c", "advice.detachedHead=false", "clone", "--quiet", "--depth", "1", "--branch", tag, RIDE_REPO, ride], { stdio: "inherit" });
+  const files = extractBundle(bytes, ref.sha256);
+  if (downloaded) {
+    await mkdir(rideCache, { recursive: true });
+    await writeFile(zip, bytes);
   }
-  if (!await exists(`${ride}node_modules/monaco-editor/min`)) {
-    execFileSync("npm", ["ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"], { cwd: ride, stdio: "inherit" });
-  }
+  return files;
 }
 
-// RIDE's own build (grunt less) with the same options, writing into dist/ instead of the checkout.
-async function compileStyles() {
-  const sheets = { "ride-base.css": "layout.less", "dark-theme.css": "dark-theme.less", "light-theme.css": "light-theme.less" };
-  for (const [output, source] of Object.entries(sheets)) {
-    const filename = `${ride}style/${source}`;
-    const { css } = await less.render(await readFile(filename, "utf8"), {
-      filename, paths: [`${ride}style/less`], plugins: [lessGlob], strictMath: true,
-    });
-    await writeFile(`${dist}style/${output}`, css);
+async function writeTree(root, files) {
+  await rm(root, { recursive: true, force: true });
+  for (const [path, data] of files) {
+    await mkdir(dirname(`${root}${path}`), { recursive: true });
+    await writeFile(`${root}${path}`, data);
   }
-}
-
-// RIDE's mk writes the same file; its version is the release tag.
-async function writeVersion(tag) {
-  const versionInfo = {
-    version: tag.replace(/^v/, ""),
-    date: git("show", "-s", "HEAD", "--pretty=format:%ci"),
-    rev: git("rev-parse", "HEAD"),
-  };
-  await mkdir(`${dist}_`, { recursive: true });
-  await writeFile(`${dist}_/version.js`, `D=${JSON.stringify({ versionInfo })}`);
-  return versionInfo;
 }
 
 async function sizeOf(dir) {
@@ -77,30 +60,22 @@ async function sizeOf(dir) {
   return total;
 }
 
-const tag = (await readFile(`${here}ride.ref`, "utf8")).trim();
+const rideRef = parseRideRef(await readFile(`${here}ride.ref`, "utf8"));
 await need(`${sdk}web.mjs`, "Run npm ci.");
 await need(`${here}local/debian.erofs`, "Run ./prepare-guest.sh.");
 await need(`${here}local/dyalog.ext4`, "Run ./prepare-guest.sh.");
 await need(`${here}local/dotnet.erofs`, "Run ./prepare-guest.sh.");
 await need(`${here}local/dyalog-LICENSE`, "Run ./prepare-guest.sh.");
 await need(`${here}local/dotnet-LICENSE.txt`, "Run ./prepare-guest.sh.");
-await checkoutRide(tag);
+// The bundle as published, extracted beside its zip, is the page; only its index.html changes.
+const ride = `${rideCache}${rideRef.asset.replace(/\.zip$/, "")}/`;
+await writeTree(ride, await rideBundle(rideRef));
 
 await rm(dist, { recursive: true, force: true });
-await mkdir(`${dist}style`, { recursive: true });
+await cp(ride, dist, { recursive: true });
 await mkdir(`${dist}rd/sdk/_chunks`, { recursive: true });
-
 await writeFile(`${dist}index.html`, transformIndex(await readFile(`${ride}index.html`, "utf8")));
-for (const dir of ["src", "lib", "style/fonts", "style/img"]) await cp(ride + dir, dist + dir, { recursive: true });
-for (const name of ["style/bootstrap.css", "style/goldenlayout-base.css", "favicon.ico", "favicon.png", "D.png", "D.svg"]) {
-  await cp(ride + name, dist + name);
-}
-const LIBRARIES = { jquery: "dist", toastr: "build", "monaco-editor": "min" };
-for (const [name, dir] of Object.entries(LIBRARIES)) {
-  await cp(`${ride}node_modules/${name}/${dir}`, `${dist}node_modules/${name}/${dir}`, { recursive: true });
-}
-await compileStyles();
-const { version } = await writeVersion(tag);
+const { version } = JSON.parse((await readFile(`${ride}_/version.js`, "utf8")).replace(/^D=/, "")).versionInfo;
 
 for (const name of ["sw.js", "sw-register.js"]) await cp(`${here}src/${name}`, dist + name);
 for (const name of ["page.mjs", "boot.mjs", "files.mjs", "files-mode.mjs", "files-note.mjs", "files-panel.mjs", "file-store-idb.mjs", "folder-ops.mjs", "import.mjs", "local-folders.mjs", "local-fs.mjs", "ride-menu.mjs", "script.mjs", "source-files.mjs", "first-load.mjs", "apl-input.mjs", "relay.mjs", "guest.mjs", "brotli.mjs", "manifest.mjs", "network-mode.mjs", "readiness.mjs", "ride-frame.mjs", "snapshot.mjs", "ws-shim.mjs"]) {
@@ -133,7 +108,7 @@ const site = {
     "brotli-dec-wasm": "Its WebAssembly contains brotli-decompressor (https://github.com/dropbox/rust-brotli-decompressor), licensed under the BSD 3-Clause licence or the MIT licence.",
   },
 };
-await writeFile(`${dist}THIRD-PARTY-NOTICES.txt`, await buildNotices({ ride, sdk: `${sdk}../`, libraries: Object.keys(LIBRARIES), site }));
+await writeFile(`${dist}THIRD-PARTY-NOTICES.txt`, await buildNotices({ ride, sdk: `${sdk}../`, site }));
 await mkdir(`${dist}licences`, { recursive: true });
 await cp(`${here}local/dyalog-LICENSE`, `${dist}licences/dyalog.txt`);
 await cp(`${here}local/dotnet-LICENSE.txt`, `${dist}licences/dotnet.txt`);
@@ -142,4 +117,4 @@ await cp(`${here}local/dotnet-THIRD-PARTY-NOTICES.txt`, `${dist}licences/dotnet-
 // GitHub Pages runs Jekyll by default, which drops paths starting with "_" (_/ and _chunks/).
 await writeFile(`${dist}.nojekyll`, "");
 
-console.log(`Built ${dist} with RIDE ${version} (${((await sizeOf(dist.slice(0, -1))) / 2 ** 20).toFixed(1)} MiB)`);
+console.log(`Built ${dist} with RIDE ${version} from ${rideRef.repository} ${rideRef.tag} (${((await sizeOf(dist.slice(0, -1))) / 2 ** 20).toFixed(1)} MiB)`);
